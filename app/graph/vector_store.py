@@ -17,6 +17,9 @@ def create_retrieval_text(entity:dict) -> str:
         return f"File: {file_path}\nFunction: {name}\n{code}"
     elif entity_type == 'class_definition':
         return f"File: {file_path}\nClass: {name}\n{code[:600]}"
+    elif entity_type == 'module':
+        basename = name.rsplit('\\', 1)[-1].rsplit('/', 1)[-1]
+        return f"File: {file_path}\nModule: {basename}\n{code[:2000]}"
     return ""  
     
 

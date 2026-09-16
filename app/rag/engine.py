@@ -64,7 +64,7 @@ def resolve_seed_node(graph, question: str, vector_res: dict) -> str | None:
     for node_id in candidate_scores:
         node_data = graph.G.nodes.get(node_id, {})
         entity_type = node_data.get('type')
-        if entity_type not in ["function_definition", "class_definition"]:
+        if entity_type not in ["function_definition", "class_definition", "module"]:
             continue
         score = (0.6 * candidate_scores[node_id]["lexical"]) + (0.4 * candidate_scores[node_id]["semantic"])
 

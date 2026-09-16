@@ -1,5 +1,7 @@
 import sys
 import os
+
+from app.github.sync import clone_repo
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mcp.server.mcpserver import MCPServer
 from app.graph.vector_store import search
@@ -9,12 +11,22 @@ from app.rag.engine import answer_question
 mcp = MCPServer("RepoGraph")
 
 @mcp.tool()
+def repo_clone(repo_url: str) -> dict:
+    """Clone a GitHub repository."""
+    full_path, owner, repo_name = clone_repo(repo_url)
+    return {
+        "message": "Repository cloned successfully",
+        "full_path": full_path,
+        "owner": owner,
+        "repo_name": repo_name,
+    }
+
+@mcp.tool()
 def repo_search_symbols(owner:str, repo_name:str, query:str, limit:int = 5) -> dict:
     """
     Search for classes, methods, and functions in the repository using semantic search.
     """
     return search(owner, repo_name, query, n_results=limit)
-
 
 @mcp.tool()
 def repo_trace_call_flow(owner:str, repo_name:str, symbol:str) -> dict:

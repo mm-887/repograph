@@ -10,6 +10,13 @@ class RepoGraph:
     def add_entity(self, entity):
         self.G.add_node(entity['id'], **entity)
         self.name_index.setdefault(entity['name'], []).append(entity['id'])
+        if entity.get('type') == 'module':
+            import os
+            basename = os.path.basename(entity['name'])
+            stem = os.path.splitext(basename)[0]
+            for alias in (basename, stem):
+                if alias != entity['name']:
+                    self.name_index.setdefault(alias, []).append(entity['id'])
 
     def resolve_node(self, name:str, caller:str = None):
         caller_data = self.G.nodes.get(caller, {}) if caller else {}

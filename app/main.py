@@ -9,6 +9,8 @@ from app.parser.pipeline import process_repo
 from app.graph.registry import store_graph
 from app.graph.vector_store import search
 from app.rag.engine import answer_question
+import networkx as nx
+from fastapi.middleware.cors import CORSMiddleware
 
 class RepoUrl(BaseModel):
     repo_url: str
@@ -17,14 +19,40 @@ class Query(BaseModel):
 
 app = FastAPI(title="RepoGraph", version="0.1.0")
 
+
+origins = [
+    "http://localhost:5173",
+    "http://localhost:5174", 
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,          
+    allow_credentials=True,
+    allow_methods=["*"],          
+    allow_headers=["*"],           
+)
+
 @app.get("/")
 async def root():
     return {"message": "Hello World", "status": "running", "app": "RepoGraph"}
 @app.post("/repos/clone")
 def clone_repo_endpoint(repo: RepoUrl):
-    full_path, owner, repo_name = clone_repo(repo.repo_url)
+    try:
+        full_path, owner, repo_name = clone_repo(repo.repo_url)
+    except Exception as e:
+        if "already exists" in str(e).lower():
+            parts = repo.repo_url.rstrip('/').split('/')
+            owner = parts[-2]
+            repo_name = parts[-1]
+            import os
+            from app import config
+            full_path = os.path.join(config.REPOS_DIR, owner, repo_name)
+        else:
+            raise HTTPException(status_code=500, detail=str(e))
+
     graph = process_repo(owner, repo_name)
-    store_graph(owner, repo_name, graph)    
+    store_graph(owner, repo_name, graph) 
     return {
         "message": "Repo cloned successfully", 
         "full_path": full_path, 
@@ -122,3 +150,38 @@ def debug_endpoint(owner: str, repo_name: str, question: str = ""):
         result["traversal_direction"] = traversal_dir
     
     return result
+
+@app.get("/repos/{owner}/{repo_name}/graph")
+def get_graph_visual(owner: str, repo_name: str):
+    graph = get_graph(owner, repo_name)
+    if not graph:
+        raise HTTPException(status_code=404, detail="Repo not found. Please clone it first.")
+    
+    pos = nx.spring_layout(graph.G, k=0.5, iterations=50)
+    
+    nodes = []
+    for node_id, attrs in graph.G.nodes(data=True):
+        node_type = attrs.get('type', 'module') 
+        if 'class' in str(attrs.get('name', '')).lower(): node_type = 'class'
+        nodes.append({
+            "id": str(node_id),
+            "data": { 
+                "label": attrs.get('name', str(node_id)),
+                "type": node_type 
+            },
+            "position": { "x": pos[node_id][0] * 1000, "y": pos[node_id][1] * 1000 }
+        })
+    edges = []
+    for u, v, attrs in graph.G.edges(data=True):
+        edges.append({
+            "id": f"e{u}-{v}",
+            "source": str(u),
+            "target": str(v),
+            "animated": attrs.get('type') == 'calls', 
+            "style": { "stroke": "#2dd4bf" if attrs.get('type') == 'calls' else "#3f3f46" }
+        })
+        
+    return {
+        "nodes": nodes,
+        "edges": edges
+    }
