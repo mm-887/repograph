@@ -1,4 +1,5 @@
-import os 
+import os
+import math
 from app import config
 from fastapi import HTTPException
 from app.graph.registry import get_graph
@@ -151,14 +152,25 @@ def debug_endpoint(owner: str, repo_name: str, question: str = ""):
     
     return result
 
+def _spiral_positions(G):
+    """Cheap O(n) stand-in for spring_layout: nodes on a sunflower spiral in the unit disk, in insertion order
+    (so nodes parsed from the same file stay close). Meant only as a seed for a client-side layout."""
+    n = max(G.number_of_nodes(), 1)
+    golden_angle = math.pi * (3 - math.sqrt(5))
+    return {
+        node: (math.sqrt((i + 0.5) / n) * math.cos(i * golden_angle), math.sqrt((i + 0.5) / n) * math.sin(i * golden_angle))
+        for i, node in enumerate(G.nodes)
+    }
+
 @app.get("/repos/{owner}/{repo_name}/graph")
-def get_graph_visual(owner: str, repo_name: str):
+def get_graph_visual(owner: str, repo_name: str, layout: bool = True):
     graph = get_graph(owner, repo_name)
     if not graph:
         raise HTTPException(status_code=404, detail="Repo not found. Please clone it first.")
-    
-    pos = nx.spring_layout(graph.G, k=0.5, iterations=50)
-    
+
+    # layout=false skips the expensive spring_layout (minutes on large graphs) for clients that lay the graph out themselves.
+    pos = nx.spring_layout(graph.G, k=0.5, iterations=50) if layout else _spiral_positions(graph.G)
+
     nodes = []
     for node_id, attrs in graph.G.nodes(data=True):
         node_type = attrs.get('type', 'module') 
