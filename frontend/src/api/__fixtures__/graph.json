@@ -1,0 +1,373 @@
+{
+ "nodes": [
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\setup.py:C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\setup.py:0",
+   "data": {
+    "label": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\setup.py",
+    "type": "module"
+   },
+   "position": {
+    "x": -689.4069893230562,
+    "y": 658.154353019495
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\docs\\conf.py:C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\docs\\conf.py:0",
+   "data": {
+    "label": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\docs\\conf.py",
+    "type": "module"
+   },
+   "position": {
+    "x": -959.9623232802821,
+    "y": 139.88370574432122
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\compat.py:C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\compat.py:0",
+   "data": {
+    "label": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\compat.py",
+    "type": "module"
+   },
+   "position": {
+    "x": 896.3421664024424,
+    "y": 326.0740218209966
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\compat.py:u:13",
+   "data": {
+    "label": "u",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": -605.3940966284094,
+    "y": 732.9519083411978
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:0",
+   "data": {
+    "label": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py",
+    "type": "module"
+   },
+   "position": {
+    "x": 59.23310516557864,
+    "y": 968.6024294020688
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:prepare_url:14",
+   "data": {
+    "label": "prepare_url",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": 88.52553801520455,
+    "y": 72.71523639814089
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:inner:18",
+   "data": {
+    "label": "inner",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": 606.611209840923,
+    "y": 753.5408223907639
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:clean_proxy_environ:25",
+   "data": {
+    "label": "clean_proxy_environ",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": -420.3692558921166,
+    "y": 869.454944012001
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:httpbin:34",
+   "data": {
+    "label": "httpbin",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": -36.11248827274868,
+    "y": 7.262845914417856
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:httpbin_secure:39",
+   "data": {
+    "label": "httpbin_secure",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": 88.89410132291862,
+    "y": 64.82029209820992
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_adapters.py:test_request_url_handles_leading_path_separators:3",
+   "data": {
+    "label": "test_request_url_handles_leading_path_separators",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": 167.99194850657653,
+    "y": 503.97954822922355
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:test_system_ssl:5",
+   "data": {
+    "label": "test_system_ssl",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": -372.7394028041915,
+    "y": -822.0652527679576
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:VersionedPackage:10",
+   "data": {
+    "label": "VersionedPackage",
+    "type": "class_definition"
+   },
+   "position": {
+    "x": -238.781233400447,
+    "y": -660.7832353553799
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:VersionedPackage.__init__:11",
+   "data": {
+    "label": "VersionedPackage.__init__",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": -328.12291138824486,
+    "y": -779.6253400204
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:test_idna_without_version_attribute:15",
+   "data": {
+    "label": "test_idna_without_version_attribute",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": -69.80374191767477,
+    "y": -496.4848478423246
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestRequests:83",
+   "data": {
+    "label": "TestRequests",
+    "type": "class_definition"
+   },
+   "position": {
+    "x": -0.5570254183790778,
+    "y": 8.668389285142442
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestStream:841",
+   "data": {
+    "label": "TestStream",
+    "type": "class_definition"
+   },
+   "position": {
+    "x": -353.0585092868218,
+    "y": 5.807272584457021
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:CustomMapping:899",
+   "data": {
+    "label": "CustomMapping",
+    "type": "class_definition"
+   },
+   "position": {
+    "x": 146.50055516520496,
+    "y": -564.8148540862342
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestRequests.test_header_with_subclass_types:1860",
+   "data": {
+    "label": "TestRequests.test_header_with_subclass_types",
+    "type": "class"
+   },
+   "position": {
+    "x": -7.696250323493318,
+    "y": 187.69397402103831
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\adapters.py:HTTPAdapter.request_url:565",
+   "data": {
+    "label": "HTTPAdapter.request_url",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": 140.2013919171508,
+    "y": 433.59933882287527
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\help.py:info:66",
+   "data": {
+    "label": "info",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": -253.06325271197443,
+    "y": -652.9362871327868
+   }
+  },
+  {
+   "id": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\sessions.py:Session.patch:727",
+   "data": {
+    "label": "Session.patch",
+    "type": "function_definition"
+   },
+   "position": {
+    "x": 156.0125403153286,
+    "y": -247.5006966302853
+   }
+  },
+  {
+   "id": "sys",
+   "data": {
+    "label": "sys",
+    "type": "external_module"
+   },
+   "position": {
+    "x": -692.6430843371097,
+    "y": 343.44741828956654
+   }
+  },
+  {
+   "id": "setuptools",
+   "data": {
+    "label": "setuptools",
+    "type": "external_module"
+   },
+   "position": {
+    "x": -665.1642589257409,
+    "y": 497.92623624844515
+   }
+  },
+  {
+   "id": "os",
+   "data": {
+    "label": "os",
+    "type": "external_module"
+   },
+   "position": {
+    "x": -708.1860898919625,
+    "y": 204.28078605850112
+   }
+  },
+  {
+   "id": "requests",
+   "data": {
+    "label": "requests",
+    "type": "external_module"
+   },
+   "position": {
+    "x": -742.5603958257991,
+    "y": 80.99974489919012
+   }
+  }
+ ],
+ "edges": [
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:httpbin:34-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:prepare_url:14",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:httpbin:34",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:prepare_url:14",
+   "animated": true,
+   "style": {
+    "stroke": "#2dd4bf"
+   }
+  },
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:httpbin_secure:39-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:prepare_url:14",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:httpbin_secure:39",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:prepare_url:14",
+   "animated": true,
+   "style": {
+    "stroke": "#2dd4bf"
+   }
+  },
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_adapters.py:test_request_url_handles_leading_path_separators:3-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\adapters.py:HTTPAdapter.request_url:565",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_adapters.py:test_request_url_handles_leading_path_separators:3",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\adapters.py:HTTPAdapter.request_url:565",
+   "animated": true,
+   "style": {
+    "stroke": "#2dd4bf"
+   }
+  },
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:test_system_ssl:5-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\help.py:info:66",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:test_system_ssl:5",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\help.py:info:66",
+   "animated": true,
+   "style": {
+    "stroke": "#2dd4bf"
+   }
+  },
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:VersionedPackage:10-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:VersionedPackage.__init__:11",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:VersionedPackage:10",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:VersionedPackage.__init__:11",
+   "animated": false,
+   "style": {
+    "stroke": "#3f3f46"
+   }
+  },
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:test_idna_without_version_attribute:15-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\sessions.py:Session.patch:727",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:test_idna_without_version_attribute:15",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\sessions.py:Session.patch:727",
+   "animated": true,
+   "style": {
+    "stroke": "#2dd4bf"
+   }
+  },
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:test_idna_without_version_attribute:15-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\help.py:info:66",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_help.py:test_idna_without_version_attribute:15",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\src\\requests\\help.py:info:66",
+   "animated": true,
+   "style": {
+    "stroke": "#2dd4bf"
+   }
+  },
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestRequests:83-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestRequests.test_header_with_subclass_types:1860",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestRequests:83",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestRequests.test_header_with_subclass_types:1860",
+   "animated": false,
+   "style": {
+    "stroke": "#3f3f46"
+   }
+  },
+  {
+   "id": "eC:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestRequests.test_header_with_subclass_types:1860-C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:httpbin:34",
+   "source": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\test_requests.py:TestRequests.test_header_with_subclass_types:1860",
+   "target": "C:\\Users\\Lenovo\\OneDrive\\Desktop\\Projects\\repograph\\data\\repositories\\psf\\requests\\tests\\conftest.py:httpbin:34",
+   "animated": true,
+   "style": {
+    "stroke": "#2dd4bf"
+   }
+  }
+ ]
+}
