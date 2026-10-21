@@ -1,6 +1,9 @@
-from networkx.generators import spectral_graph_forge
 from collections import deque
 import networkx as nx
+
+# Recorded in the index manifest; bump when the pickled RepoGraph layout or node-id scheme changes.
+# 2: qualified names for nested definitions, scope `defines` edges, imports from module entities (resolver.py).
+GRAPH_SCHEMA_VERSION = 2
 
 class RepoGraph:
     def __init__(self):
@@ -87,10 +90,10 @@ class RepoGraph:
                 self.G.add_edge(src, dst, **relationship)
     
     def get_callers(self, func_name):
-        return list(self.G.predecessors(func_name))
-    
+        return [n for n in self.G.predecessors(func_name) if self.G.edges[n, func_name].get('type') == 'calls']
+
     def get_callees(self, func_name):
-        return list(self.G.successors(func_name))
+        return [n for n in self.G.successors(func_name) if self.G.edges[func_name, n].get('type') == 'calls']
 
     def bfs(self, seed_node, max_depth:int = 3, max_nodes:int = 20, direction:str = "out"):
         if not self.G.has_node(seed_node):

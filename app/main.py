@@ -3,11 +3,14 @@ import math
 from app import config
 from fastapi import HTTPException
 from app.graph.registry import get_graph
-from fastapi import FastAPI
-from app.github.sync import clone_repo
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from app.github.repo_ref import InvalidRepoError, checkout_path, parse_repo_url, validate_repo_id
+from app.github.repo_lock import RepoBusy, repo_operation
+from app.github.sync import clone_repo, CloneFailed, RepoAlreadyExists, SuspiciousCheckout
 from pydantic import BaseModel
-from app.parser.pipeline import process_repo
-from app.graph.registry import store_graph
+from app.parser.pipeline import index_repo
+from app.graph import manifest
 from app.graph.vector_store import search
 from app.rag.engine import answer_question
 import networkx as nx
@@ -37,23 +40,38 @@ app.add_middleware(
 @app.get("/")
 async def root():
     return {"message": "Hello World", "status": "running", "app": "RepoGraph"}
+@app.exception_handler(InvalidRepoError)
+async def invalid_repo_handler(request: Request, exc: InvalidRepoError):
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+@app.exception_handler(RepoBusy)
+async def repo_busy_handler(request: Request, exc: RepoBusy):
+    return JSONResponse(
+        status_code=409,
+        content={"detail": f"{exc.ref.owner}/{exc.ref.repo} is already being cloned or indexed; wait for it to finish and try again."},
+    )
+
 @app.post("/repos/clone")
 def clone_repo_endpoint(repo: RepoUrl):
-    try:
-        full_path, owner, repo_name = clone_repo(repo.repo_url)
-    except Exception as e:
-        if "already exists" in str(e).lower():
-            parts = repo.repo_url.rstrip('/').split('/')
-            owner = parts[-2]
-            repo_name = parts[-1]
-            import os
-            from app import config
-            full_path = os.path.join(config.REPOS_DIR, owner, repo_name)
-        else:
+    ref = parse_repo_url(repo.repo_url)
+    with repo_operation(ref):
+        try:
+            full_path, owner, repo_name = clone_repo(repo.repo_url)
+        except RepoAlreadyExists as e:
+            full_path, owner, repo_name = e.path, e.ref.owner, e.ref.repo
+        except SuspiciousCheckout as e:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{e.ref.owner}/{e.ref.repo} exists in repository storage but is not a valid git checkout; remove it manually and retry.",
+            )
+        except CloneFailed as e:
             raise HTTPException(status_code=500, detail=str(e))
+        except InvalidRepoError:
+            raise
+        except Exception:
+            raise HTTPException(status_code=500, detail="Clone failed")
 
-    graph = process_repo(owner, repo_name)
-    store_graph(owner, repo_name, graph) 
+        graph = index_repo(owner, repo_name)
     return {
         "message": "Repo cloned successfully", 
         "full_path": full_path, 
@@ -66,6 +84,7 @@ def clone_repo_endpoint(repo: RepoUrl):
     }
 @app.get("/repos/{owner}/{repo_name}/query")
 async def query_endpoint(owner: str, repo_name: str, function_name: str):
+    validate_repo_id(owner, repo_name)
     graph = get_graph(owner, repo_name)
     if not graph:
         raise HTTPException(status_code=404, detail="Repo not found")
@@ -83,11 +102,12 @@ async def query_endpoint(owner: str, repo_name: str, function_name: str):
     
 @app.post("/repos/{owner}/{repo_name}/index")
 def index_repo_endpoint(owner: str, repo_name: str):
-    path = os.path.join(config.REPOS_DIR,owner,repo_name)
-    if not os.path.exists(path):
-        raise HTTPException(status_code=404, detail="Repo not found")
-    graph = process_repo(owner, repo_name)
-    store_graph(owner, repo_name, graph)
+    ref = validate_repo_id(owner, repo_name)
+    with repo_operation(ref):
+        path = checkout_path(ref)
+        if not os.path.exists(path):
+            raise HTTPException(status_code=404, detail="Repo not found")
+        graph = index_repo(owner, repo_name)
     return {
         "message": "Repo indexed successfully",
         "owner": owner,
@@ -100,6 +120,7 @@ def index_repo_endpoint(owner: str, repo_name: str):
 
 @app.get("/repos/{owner}/{repo_name}/search")
 def search_endpoint(owner: str, repo_name: str, query: str):
+    validate_repo_id(owner, repo_name)
     results = search(owner, repo_name, query)
     if not results:
         raise HTTPException(status_code=404, detail="No results found")
@@ -107,6 +128,7 @@ def search_endpoint(owner: str, repo_name: str, query: str):
     
 @app.post("/repos/{owner}/{repo_name}/ask")
 def ask_endpoint(owner: str, repo_name: str, query: Query):
+    validate_repo_id(owner, repo_name)
     result = answer_question(owner, repo_name, query.question)
     if not result:
         raise HTTPException(status_code=404, detail="Could not answer question")
@@ -117,6 +139,7 @@ def ask_endpoint(owner: str, repo_name: str, query: Query):
 @app.get("/repos/{owner}/{repo_name}/debug")
 def debug_endpoint(owner: str, repo_name: str, question: str = ""):
     from app.rag.engine import resolve_seed_node
+    validate_repo_id(owner, repo_name)
     graph = get_graph(owner, repo_name)
     if not graph:
         return {"error": "Graph not loaded. Re-index first."}
@@ -134,6 +157,7 @@ def debug_endpoint(owner: str, repo_name: str, question: str = ""):
         "sample_call_edges": sample_edges,
         "name_index_size": len(graph.name_index),
         "sample_names": list(graph.name_index.keys())[:20],
+        "index": manifest.index_status(owner, repo_name, graph),
     }
     
     if question:
@@ -164,6 +188,7 @@ def _spiral_positions(G):
 
 @app.get("/repos/{owner}/{repo_name}/graph")
 def get_graph_visual(owner: str, repo_name: str, layout: bool = True):
+    validate_repo_id(owner, repo_name)
     graph = get_graph(owner, repo_name)
     if not graph:
         raise HTTPException(status_code=404, detail="Repo not found. Please clone it first.")
@@ -189,7 +214,8 @@ def get_graph_visual(owner: str, repo_name: str, layout: bool = True):
             "id": f"e{u}-{v}",
             "source": str(u),
             "target": str(v),
-            "animated": attrs.get('type') == 'calls', 
+            "type": attrs.get('type'),
+            "animated": attrs.get('type') == 'calls',
             "style": { "stroke": "#2dd4bf" if attrs.get('type') == 'calls' else "#3f3f46" }
         })
         

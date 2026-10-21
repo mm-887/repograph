@@ -38,11 +38,22 @@ def index_entities(owner, repo_name, entities, batch_size=5000):
         name=collection_name,
         embedding_function=embedding_func
     )
-    existing_ids = collection.get()["ids"]
-    
+    # IDs only (no documents/metadatas). Fetched before any write so the stale set is computed up front.
+    existing_ids = collection.get(include=[])["ids"]
+
     new_ids = []
     documents = []
     metadatas = []
+    seen = set()
+
+    def add(doc_id, document, entity):
+        # Chroma rejects a batch containing duplicate IDs; keep the first occurrence.
+        if doc_id in seen:
+            return
+        seen.add(doc_id)
+        new_ids.append(doc_id)
+        documents.append(document)
+        metadatas.append({k: v for k, v in entity.items() if k != 'code'})
 
     for entity in entities:
         doc_text = create_retrieval_text(entity)
@@ -51,15 +62,14 @@ def index_entities(owner, repo_name, entities, batch_size=5000):
         if len(doc_text) > 2500:
             chunks = chunk_text(doc_text, chunk_size=2000, overlap=300)
             for i,chunk in enumerate(chunks):
-                chunk_id = f"{entity['id']}_chunk_{i}"
-                new_ids.append(chunk_id)
-                documents.append(chunk)
-                metadatas.append({k: v for k, v in entity.items() if k != 'code'})
+                add(f"{entity['id']}_chunk_{i}", chunk, entity)
         else:
-            new_ids.append(entity['id'])
-            documents.append(doc_text)
-            metadatas.append({k: v for k, v in entity.items() if k != 'code'})
-        
+            add(entity['id'], doc_text, entity)
+
+    stale_ids = sorted(set(existing_ids) - seen)
+
+    # If any upsert batch raises, nothing is deleted: the collection may hold a mix of old and new vectors
+    # until the repo is indexed again (upserts are idempotent and the stale set is recomputed).
     for start in range(0, len(new_ids), batch_size):
         end = start + batch_size
         collection.upsert(
@@ -68,10 +78,12 @@ def index_entities(owner, repo_name, entities, batch_size=5000):
             metadatas=metadatas[start:end]
         )
 
-    stale_ids = list(set(existing_ids) - set(new_ids))
-    if stale_ids:
-        collection.delete(ids=stale_ids)
-        
+    for start in range(0, len(stale_ids), batch_size):
+        collection.delete(ids=stale_ids[start:start + batch_size])
+
+    return {"documents": len(new_ids), "stale_deleted": len(stale_ids)}
+
+
 def search(owner, repo_name, query, n_results=5):
     collection_name = f"{owner}.{repo_name}"
     try:

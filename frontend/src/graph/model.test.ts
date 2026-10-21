@@ -43,6 +43,41 @@ describe('inferEdgeKind', () => {
   ] as const)('%s %s->%s (%s,%s) is %s', (animated, s, t, sl, tl, expected) => {
     expect(inferEdgeKind(animated, s, t, sl, tl)).toBe(expected)
   })
+
+  it.each([
+    ['defines', 'module', 'function', 'a.py', 'f', 'defines'],
+    ['defines', 'function', 'function', 'outer', 'outer.inner', 'defines'],
+    ['imports', 'module', 'function', 'a.py', 'f', 'imports'],
+    ['calls', 'module', 'function', 'a.py', 'main', 'calls'],
+    ['inherits', 'class', 'class', 'A', 'B', 'inherits'],
+  ] as const)('backend type %s wins over endpoint inference (%s->%s)', (type, s, t, sl, tl, expected) => {
+    expect(inferEdgeKind(false, s, t, sl, tl, type)).toBe(expected)
+  })
+
+  it('ignores an unknown or missing backend type and falls back to inference', () => {
+    expect(inferEdgeKind(true, 'function', 'function', 'a', 'b', 'weird')).toBe('calls')
+    expect(inferEdgeKind(false, 'module', 'module', 'a.py', 'b.py', null)).toBe('imports')
+    expect(inferEdgeKind(false, 'module', 'module', 'a.py', 'b.py', undefined)).toBe('imports')
+  })
+})
+
+describe('buildGraph with typed edges', () => {
+  const f = `${R}a.py`
+  const typed = (type?: string) =>
+    graphResponseSchema.parse({
+      nodes: [node(`${f}:${f}:0`, f, 'module'), node(`${f}:main:2`, 'main', 'function_definition')],
+      edges: [{ ...edge('e1', `${f}:${f}:0`, `${f}:main:2`), ...(type ? { type } : {}) }],
+    })
+
+  it('uses the backend edge type (module -> function is defines, not imports)', () => {
+    const { stats } = buildGraph(typed('defines'), 'o', 'r')
+    expect(stats.byEdgeKind).toMatchObject({ defines: 1, imports: 0 })
+  })
+
+  it('still accepts graphs without an edge type', () => {
+    const { stats } = buildGraph(typed(), 'o', 'r')
+    expect(stats.byEdgeKind).toMatchObject({ imports: 1, defines: 0 })
+  })
 })
 
 describe('buildGraph', () => {

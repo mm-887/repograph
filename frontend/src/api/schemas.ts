@@ -36,6 +36,8 @@ export const graphEdgeSchema = z.object({
   id: z.string(),
   source: z.string(),
   target: z.string(),
+  /** Relationship type (calls/defines/inherits/imports); absent in graphs served by an older backend. */
+  type: z.string().nullish(),
   animated: z.boolean(),
   style: z.object({ stroke: z.string() }),
 })

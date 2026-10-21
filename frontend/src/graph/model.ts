@@ -55,11 +55,21 @@ export function parseNodeId(id: string, label: string): { file: string; row: num
 
 const EDGE_PRIORITY: EdgeKind[] = ['calls', 'inherits', 'defines', 'imports', 'other']
 
+const isEdgeKind = (t: string | null | undefined): t is EdgeKind => t === 'calls' || t === 'imports' || t === 'defines' || t === 'inherits'
+
 /**
- * The API drops the edge type and only flags `calls` via `animated`, so the rest is inferred from the
- * endpoints: imports connect modules, defines go class -> its own method, inherits go class -> class.
+ * Re-indexed graphs say what each edge is (`type`). Older ones only flag `calls` via `animated`, so the kind is
+ * inferred from the endpoints: imports connect modules, defines go class -> its own method, inherits go class -> class.
  */
-export function inferEdgeKind(animated: boolean, src: NodeKind, tgt: NodeKind, srcLabel: string, tgtLabel: string): EdgeKind {
+export function inferEdgeKind(
+  animated: boolean,
+  src: NodeKind,
+  tgt: NodeKind,
+  srcLabel: string,
+  tgtLabel: string,
+  backendType?: string | null,
+): EdgeKind {
+  if (isEdgeKind(backendType)) return backendType
   if (animated) return 'calls'
   if (tgt === 'external' || src === 'external' || (src === 'module' && tgt === 'module')) return 'imports'
   if (src === 'class' && tgt === 'function' && tgtLabel.startsWith(`${srcLabel}.`)) return 'defines'
@@ -129,7 +139,7 @@ export function buildGraph(data: GraphResponse, owner: string, repo: string): Bu
     if (source === target || !graph.hasNode(source) || !graph.hasNode(target)) continue
     const s = graph.getNodeAttributes(source)
     const t = graph.getNodeAttributes(target)
-    const kind = inferEdgeKind(e.animated, s.kind, t.kind, s.label, t.label)
+    const kind = inferEdgeKind(e.animated, s.kind, t.kind, s.label, t.label, e.type)
 
     if (graph.hasDirectedEdge(source, target)) {
       // Merging aliased nodes can produce parallel edges; keep the most informative kind.

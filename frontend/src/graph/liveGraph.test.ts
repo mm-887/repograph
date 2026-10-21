@@ -38,8 +38,9 @@ describe.skipIf(!live)('live: client graph logic agrees with the backend', () =>
       const label = graph.getNodeAttribute(id, 'label')
       const local = (ids: string[]) => new Set(ids.map((n) => basename(graph.getNodeAttribute(n, 'label'))))
       const remote = await getSymbolNeighbors(owner, repo, label)
-      const callers = local(graph.inNeighbors(id))
-      const callees = local(graph.outNeighbors(id))
+      // /query lists call edges only; the graph also holds imports, defines and inherits
+      const callers = local(graph.inEdges(id).filter((e) => graph.getEdgeAttribute(e, 'kind') === 'calls').map((e) => graph.source(e)))
+      const callees = local(graph.outEdges(id).filter((e) => graph.getEdgeAttribute(e, 'kind') === 'calls').map((e) => graph.target(e)))
       const same = (a: Set<string>, b: string[]) => a.size === new Set(b.map(basename)).size && b.every((x) => a.has(basename(x)))
       if (!same(callers, remote.callers) || !same(callees, remote.callees)) {
         mismatches.push(`${label}: callers ${[...callers].length}/${remote.callers.length}, callees ${[...callees].length}/${remote.callees.length}`)

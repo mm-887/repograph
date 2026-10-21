@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-RepoGraph clones a GitHub repo, parses its Python files into a code graph (functions, classes, modules, calls/inherits/imports edges), embeds the code in a vector store, and answers questions about the repo with Graph-RAG. It is exposed three ways: a FastAPI backend (`app/main.py`), an MCP stdio server (`app/mcp_server.py`), and a React frontend (`frontend/`). Only Python source is parsed. There are no tests and no lint config on the backend.
+RepoGraph clones a GitHub repo, parses its Python files into a code graph (functions, classes, modules, calls/inherits/imports edges), embeds the code in a vector store, and answers questions about the repo with Graph-RAG. It is exposed three ways: a FastAPI backend (`app/main.py`), an MCP stdio server (`app/mcp_server.py`), and a React frontend (`frontend/`). Only Python source is parsed. There is no lint config on the backend. Backend tests live in `tests/` (unittest; run `venv/Scripts/python -m unittest discover -s tests -v` from the repo root). Import `harness` first in every test module: it fakes `app.graph.vector_store`, redirects storage to temp dirs and blocks real Git/Gemini calls.
 
 ## Commands
 
@@ -23,31 +23,36 @@ npm run build
 ```
 
 Required environment (`.env`, loaded by `app/config.py`):
+
 - `GITHUB_TOKEN`: importing `app.config` raises `ValueError` without it, so nothing starts.
 - A Gemini API key for `genai.Client()` (it reads it from the environment; `LLM` calls fail without it).
 
 ## Architecture
 
 Ingest flow (`POST /repos/clone` or `/repos/{owner}/{repo}/index`):
-1. `github/sync.py` `clone_repo` clones into `data/repositories/{owner}/{repo}` and raises `"Repo already exists"` if present. `main.py` catches that string and reuses the existing checkout.
-2. `parser/pipeline.py` `process_repo` globs `*.py`, parses each with tree-sitter (`parser/python_parser.py`), and runs `parser/extractor.py` to produce entity dicts and relationship dicts.
-3. Entities become nodes in a `RepoGraph` (`graph/store.py`, a `networkx.DiGraph` plus a `name_index`). Relationships are added only after all entities exist.
+
+1. `github/repo_ref.py` validates every owner/repo (`parse_repo_url` for URLs, `validate_repo_id` for path params; `InvalidRepoError` becomes a 400 with a string detail; every route and `process_repo` use it, and `registry._get_graph_path` too). `github/repo_lock.py` `repo_operation` is a non-blocking, case-insensitive per-repo in-memory lock held across clone, index and store on `/clone` and `/index`; a conflict raises `RepoBusy` (409). It only coordinates threads of one process (not multiple workers or the MCP server). Read routes take no lock. `github/sync.py` `clone_repo` clones into `data/tmp/` and renames to `data/repositories/{owner}/{repo}` only on success. It raises typed errors: `RepoAlreadyExists` (valid checkout with `.git/HEAD`; `main.py` reuses and re-indexes it), `SuspiciousCheckout` (folder without `.git/HEAD`; 409, never deleted) and `CloneFailed` (500, sanitized message).
+2. `parser/pipeline.py` `build_graph` walks the checkout with a pruning `os.walk` (skips `.git`, venvs, `site-packages`, `node_modules`, `__pycache__` etc. at any depth and `build`/`dist` at the root), parses each `*.py` with tree-sitter (`parser/python_parser.py`) and runs `parser/extractor.py` to produce entity dicts and relationship dicts. A file over `INDEX_MAX_FILE_BYTES` (1 MB), a symlink leaving the checkout, or a file whose parse/extraction raises is skipped (reason code, logged, listed in the manifest) instead of aborting the index.
+3. Entities become nodes in a `RepoGraph` (`graph/store.py`, a `networkx.DiGraph` plus a `name_index`). Relationships are linked only after all entities exist, by `graph/resolver.py` `link` (see "Edge targets" below).
 4. The same entities are embedded into ChromaDB (`graph/vector_store.py`).
-5. `graph/registry.py` pickles the `RepoGraph` and caches it in an in-memory `REGISTRY`.
+5. `graph/registry.py` pickles the `RepoGraph` (temp file + `os.replace`, so readers never see a partial pickle) and caches it in an in-memory `REGISTRY`. `get_graph` reloads when the pickle's (mtime, size) changed (so the MCP server sees a re-index by uvicorn); a corrupt replacement is logged and the cached graph keeps being served.
+6. `pipeline.index_repo` orchestrates 2-5 and writes `data/graphs/{owner}_{repo}.manifest.json` (`graph/manifest.py`): state `indexing` before any store is touched, `complete` after vectors and pickle both succeeded, with commit SHA of the local checkout, `GRAPH_SCHEMA_VERSION`, counts and skipped files. `manifest.index_status` reports `legacy` (no manifest), `incomplete`, `schema_mismatch`, `graph_mismatch` or `consistent`; `/debug` returns it as `index` and non-consistent loads are logged.
 
 Key details that span files:
-- **Node IDs** are `"{file_path}:{name}:{start_row}"`. Methods are named `Class.method`. Chroma document IDs reuse these (long entities get `_chunk_{i}` suffixes), and `rag/engine.py` maps vector hits back to graph nodes through `meta['id']` or `name_index`.
-- **Edge targets are unresolved names** (e.g. `self.foo`, `mod.func`). `RepoGraph.add_relationship` resolves them with `resolve_node`, a heuristic that prefers same-file matches, drops test paths, and falls back to a leaf-name scan. Unresolved edges are silently dropped, so call-graph recall is limited by this resolver. Imports are the exception: they always create nodes (`external_module` for unknown targets).
-- `RepoGraph.bfs` only follows `calls`, `inherits` and `defines` edges. `direction="out"` gives the call flow and `"in"` gives callers and subclasses.
+
+- **Node IDs** are `"{file_path}:{name}:{start_row}"`, where `name` is the qualified name: `Class.method`, `outer.inner`, `Class.method.inner`, `Outer.Inner.method`. Chroma document IDs reuse these (long entities get `_chunk_{i}` suffixes), and `rag/engine.py` maps vector hits back to graph nodes through `meta['id']` or `name_index`.
+- **Edge targets are unresolved names** (e.g. `self.foo`, `super().save`, `mod.func`) until `graph/resolver.py` `link` binds them with dict lookups (no scans over graph nodes). It never guesses by leaf name: a bare name goes through enclosing function scopes, then the module's definitions and imports (re-exports through `__init__`, relative imports and `from m import *` included); `self.m`/`cls.m` use the class MRO; `super().m` uses the MRO without the class itself (no self-loop; an external base gives no edge); `Class.m`, `mod.f` and aliased forms walk modules, classes and members. Receivers of unknown type (`obj.m()`, `self.attr.m()`, `requests.get()`) are dropped, so call-graph recall is limited by the lack of type inference. `RepoGraph.resolve_node` is only used for symbol lookups from `/query` and the MCP server.
+- **Edges**: one `DiGraph` edge per node pair; `type` is the highest-priority relationship (`calls` > `inherits` > `defines` > `imports`) and `kinds` lists all of them. `defines` goes from the direct parent scope (module -> top-level definition, class -> method or nested class, function -> nested function). Module-level calls belong to the module entity. Imports always start at the module entity and carry the imported `names`; internal imports point at the repository module or entity, unknown modules become `external_module` nodes named by their dotted path, and an unresolvable relative import creates nothing.
+- `RepoGraph.bfs` only follows `calls`, `inherits` and `defines` edges. `direction="out"` gives the call flow and `"in"` gives callers and subclasses. `get_callers`/`get_callees` (used by `/query` and the `/ask` fallback) follow `calls` edges only.
 - **Rag/engine.py** `answer_question`:
-  - It runs a vector search, then `resolve_seed_node`, which blends lexical name matches (0.6) with semantic rank (0.4) and applies test-path and call-count adjustments.
+  - It runs a vector search (5 results), collapses chunks of the same entity (`collapse_vector_hits`), then `resolve_seed_node` blends lexical name matches (0.6, ignoring short/common tokens and scaled down for ambiguous names) with the best semantic rank (0.4) and applies test-path and call-count adjustments.
   - It runs a BFS from the seed. Reverse-intent keywords ("who calls", "impact", etc.) switch the direction to `in`.
-  - It picks a few nodes for full-code context and calls the LLM.
+  - It picks a few nodes for full-code context, adds up to `RAG_MAX_EXTRA_VECTOR_HITS` vector hits outside the traversal in a `<semantically_related>` prompt section (prompt-only: not in `sources`/`traversed_path`), and calls the LLM. `ContextBuilder` keeps relationships, code and related hits under `RAG_CONTEXT_CHAR_BUDGET` (24000 chars, `config.py`). Code over `RAG_SNIPPET_CHAR_LIMIT` is cut with a `[truncated: ...]` marker, and an oversized module is replaced by an outline.
   - `/debug` in `main.py` mirrors the seed and BFS steps for inspection.
 - **LLM layer**: `llm/interface.py` defines `LLMProvider`, `llm/factory.py` returns the provider, and `llm/gemini_provider.py` is the only implementation (retries `ServerError` 3 times). To add a provider, implement the interface and change the factory.
 - Graph pickles are stored as `data/graphs/{owner}_{repo}.pickle`, and Chroma collections are named `{owner}.{repo}`. Changing `RepoGraph` fields breaks previously pickled graphs, so re-index after such changes.
-- `vector_store.py` creates the Chroma client and loads the `all-MiniLM-L6-v2` SentenceTransformer at import time. Importing it is slow and downloads the model on first use. Re-indexing upserts the current entities and deletes stale IDs.
-- `/repos/{owner}/{repo}/graph` returns ReactFlow-shaped nodes and edges with a server-side `spring_layout`. The frontend (see below) consumes it and re-lays it out client-side; the payload has no edge types, file paths or line numbers. `?layout=false` skips the `spring_layout` (fastapi, 8k nodes: ~99s -> 0.4s) and returns a deterministic spiral seed with the identical response shape; the default is unchanged.
+- `vector_store.py` creates the Chroma client and loads the `all-MiniLM-L6-v2` SentenceTransformer at import time. Importing it is slow and downloads the model on first use. Re-indexing upserts the current entities and deletes stale IDs only after every upsert batch succeeded (a failed upsert leaves the manifest `indexing`; re-run `/index` to repair).
+- `/repos/{owner}/{repo}/graph` returns ReactFlow-shaped nodes and edges with a server-side `spring_layout`. The frontend (see below) consumes it and re-lays it out client-side; each edge has a `type` (calls/defines/inherits/imports; graphs pickled before schema version 2 are re-indexed to get the new structure) but the payload has no file paths or line numbers. `?layout=false` skips the `spring_layout` (fastapi, 8k nodes: ~99s -> 0.4s) and returns a deterministic spiral seed with the identical response shape; the default is unchanged.
 
 `data/` (repositories, graphs, chromadb) is local runtime state. `.gitignore` excludes `repositories/` and `.env`.
 
@@ -64,7 +69,7 @@ RG_LIVE=1 RG_BASE=http://localhost:5175 npm test   # live contract tests; needs 
 
 - **API layer (`src/api/`)**: every response is validated with zod (`schemas.ts`); failures are `ApiError` with a `kind`. `normalize.ts` fixes backend quirks: absolute Windows paths, 0-based lines, nested Chroma lists, the `"class"` node-type heuristic, malformed clone URLs (the backend 500s on them). `/debug` answers 200 `{error}` when a repo is not indexed; `getRepoStatus` turns that into `ApiError('backend')` and `openRepo` (`workflow.ts`) uses it as the "already indexed?" probe.
 - **Clone/index are one blocking request** with no progress API; `openRepo` recovers from a dropped connection by polling `/debug`.
-- **Graph (`src/graph/`, `components/graph/SigmaGraph.tsx`)**: sigma 4 (WebGL2) + graphology. `buildGraph` merges the duplicate path-only module nodes, infers edge types (the API only flags `calls`) and parses file/line from node ids. ForceAtlas2 runs in a worker; the server's positions are only a seed.
+- **Graph (`src/graph/`, `components/graph/SigmaGraph.tsx`)**: sigma 4 (WebGL2) + graphology. `buildGraph` merges the duplicate path-only module nodes (a no-op on graphs re-indexed with schema version 2, kept for old pickles), takes edge kinds from the API's `type` (falling back to inferring them from the endpoints when it is absent) and parses file/line from node ids. ForceAtlas2 runs in a worker; the server's positions are only a seed.
 - **Do not use sigma `nodeReducer`/`edgeReducer` or `when:`/value functions in `styles`.** Sigma 4 treats them as opaque and re-evaluates every node and edge on each pan/zoom state change (30k nodes: ~9 fps, vs ~120 fps with declarative styles). Keep styles to `attribute` bindings and `whenState` rules, and push filters/selection in with `setNodesState`/`setEdgesState` (`src/graph/sigmaState.ts`).
 - Stock sigma 4.0.3 logs `GL_INVALID_OPERATION ... missing fragment shader outputs` on every draw (ANGLE/D3D11); it is upstream, rendering and picking are unaffected.
 - **Chat (`src/hooks/useChat.ts`, `src/store/useChat.ts`, `components/agent/`)**: one in-memory thread per `owner/repo`. `useAskQuestion` callbacks are hook-level on purpose: they still run if the panel unmounted (the user switched repo mid-request), so the answer lands in the thread it was asked in. `/ask` returns `{answer}` only (no `sources`) when nothing was retrieved. `sources` lines up index-for-index with `traversed_path`; `createSymbolIndex` (`src/graph/model.ts`) maps each source back to a graph node by file + name + line so answers can focus/highlight the graph (`useGraphUi.highlight`). Answers render through react-markdown without `rehype-raw` (raw HTML from the model must stay inert; there are tests), loaded lazily via `markdownLoader.ts`.
@@ -74,3 +79,54 @@ RG_LIVE=1 RG_BASE=http://localhost:5175 npm test   # live contract tests; needs 
 - **Call-chain tracing**: `traceFrom` (`src/graph/model.ts`) mirrors the backend's `RepoGraph.bfs`; a live test (`src/graph/liveGraph.test.ts`, `RG_LIVE=1`) checks it against `/debug?question=` and checks direct callers/callees against `/query`. The Inspector's "Trace call chain" follows `calls` edges only, up to 4 levels and 60 nodes, and highlights the result via `useGraphUi.highlight(ids, kinds, note)`.
 - **Responsive**: below `lg` (1024px) the graph and chat are tabs (`useLayout`); both stay mounted. A hidden tab is `display:none`, so `SigmaGraph` only creates/resizes sigma while its container has a size and sets `allowInvalidContainer`. The inspector is a bottom sheet below `sm`, filters collapse behind a button below `md`, and inputs are 16px on small screens (iOS zooms the page on focus otherwise).
 - **`/ask` failures**: the backend does not catch LLM errors, so a quota/outage is a bare `500 Internal Server Error`; `askQuestion` rewrites that into a readable message. The free Gemini tier is ~20 requests/day (`429 RESOURCE_EXHAUSTED`): do not loop real `/ask` calls in tests, mock them with `src/api/__fixtures__/ask.json`.
+
+## Backend Development Workflow
+
+- Before making backend changes, read docs/backend-improvements.md and inspect the relevant source code.
+- Implement only the current issue or approved milestone.
+- Explain the intended changes and affected files before implementation.
+- Do not install new libraries, frameworks, or development dependencies without my explicit permission.
+- Preserve existing API contracts unless a contract change is explicitly approved.
+- Add or update regression tests for each confirmed defect.
+- Do not modify .env, Git metadata, or existing repository data unnecessarily.
+- Do not re-index repositories or invalidate stored graph data without explaining the consequences first.
+- Run the relevant checks and report actual results.
+- Update the backend improvement document with verified progress after each milestone.
+- Stop at the end of each approved milestone and wait for my approval before continuing.
+
+## Backend Testing and Validation
+
+- Run backend tests using the project's approved test framework.
+- Run `python -m compileall app` after relevant backend changes.
+- Run frontend tests with `cd frontend && npm test` when an API
+  response shape or HTTP status code changes.
+- Run live integration tests only when requested and when the
+  necessary servers are available.
+- Report actual command results. Never claim a check passed
+  unless it was executed successfully.
+
+## Backend Testing Rules
+
+- Tests must not perform real Git clones, make real Gemini calls,
+  or trigger model downloads.
+- Use temporary directories for repository, graph, and ChromaDB
+  test data.
+- Never modify the real data/ directory during automated tests.
+- Mock external services and use controlled test fixtures.
+- Add regression tests for confirmed defects.
+- Preserve frontend compatibility unless an API contract change
+  has been explicitly approved.
+
+  ## Backend Milestone Workflow
+
+- Read docs/backend-improvements.md before starting a task.
+- Implement only the currently approved milestone.
+- Explain affected files, acceptance criteria, tests, and API
+  or data impact before making changes.
+- Do not install dependencies, stage files, commit changes,
+  or modify Git metadata without my explicit permission.
+- Update docs/backend-improvements.md after verified completion.
+- Update CLAUDE.md if the documented architecture or behavior changes.
+- Preserve frontend workarounds until their removal has been
+  verified as safe.
+- Stop after each milestone and wait for approval.
