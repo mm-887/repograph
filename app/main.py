@@ -7,11 +7,16 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from app.github.repo_ref import InvalidRepoError, checkout_path, parse_repo_url, validate_repo_id
 from app.github.repo_lock import RepoBusy, repo_operation
-from app.github.sync import clone_repo, CloneFailed, RepoAlreadyExists, SuspiciousCheckout
+from app.github.sync import (
+    clone_repo, refresh_checkout, rollback_checkout, CloneFailed, RefreshFailed, RefreshRefused, RepoAlreadyExists,
+    SuspiciousCheckout,
+)
 from pydantic import BaseModel
-from app.parser.pipeline import index_repo
+from app.parser.pipeline import IndexLimitExceeded, index_repo
 from app.graph import manifest
 from app.graph.vector_store import search
+from app.graph.store import ambiguity_detail
+from app.llm.interface import LLMError, LLMQuotaExceeded
 from app.rag.engine import answer_question
 import networkx as nx
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,18 +29,44 @@ class Query(BaseModel):
 app = FastAPI(title="RepoGraph", version="0.1.0")
 
 
-origins = [
-    "http://localhost:5173",
-    "http://localhost:5174", 
-]
-
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,          
+    allow_origins=config.ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],          
-    allow_headers=["*"],           
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
+
+
+def _host_name(host_header: str) -> str:
+    """Host header without its port; handles bracketed IPv6 ("[::1]:8000")."""
+    host = host_header.strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+@app.middleware("http")
+async def request_forgery_guard(request: Request, call_next):
+    # Host check blocks DNS rebinding; Origin check blocks cross-site POSTs (CORS alone does not stop the side effect).
+    # A request with no Origin (curl, scripts, the MCP server) is not a browser cross-site request and is allowed.
+    # Allowed hosts/origins are read per request so they can be changed without re-importing.
+    if _host_name(request.headers.get("host", "")) not in [h.lower() for h in config.ALLOWED_HOSTS]:
+        return JSONResponse(status_code=400, content={"detail": "Host not allowed."})
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin is not None and origin not in config.ALLOWED_ORIGINS:
+        return JSONResponse(status_code=403, content={"detail": "Cross-origin request rejected."})
+    return await call_next(request)
+
+
+def _check_text(value: str, limit: int, field: str, allow_empty: bool = False) -> str:
+    """Reject empty or oversized user text with a 400 (string detail) before any search or LLM call."""
+    if not allow_empty and not value.strip():
+        raise HTTPException(status_code=400, detail=f"{field} must not be empty.")
+    if len(value) > limit:
+        raise HTTPException(status_code=400, detail=f"{field} is too long ({len(value)} characters; the limit is {limit}).")
+    return value
+
 
 @app.get("/")
 async def root():
@@ -50,6 +81,16 @@ async def repo_busy_handler(request: Request, exc: RepoBusy):
         status_code=409,
         content={"detail": f"{exc.ref.owner}/{exc.ref.repo} is already being cloned or indexed; wait for it to finish and try again."},
     )
+
+@app.exception_handler(IndexLimitExceeded)
+async def index_limit_handler(request: Request, exc: IndexLimitExceeded):
+    return JSONResponse(status_code=413, content={"detail": str(exc)})
+
+@app.exception_handler(LLMError)
+async def llm_error_handler(request: Request, exc: LLMError):
+    # 429 for quota; everything else is 500. Never 502-504: the frontend reads those as "backend unreachable".
+    status = 429 if isinstance(exc, LLMQuotaExceeded) else 500
+    return JSONResponse(status_code=status, content={"detail": exc.message})
 
 @app.post("/repos/clone")
 def clone_repo_endpoint(repo: RepoUrl):
@@ -85,12 +126,16 @@ def clone_repo_endpoint(repo: RepoUrl):
 @app.get("/repos/{owner}/{repo_name}/query")
 async def query_endpoint(owner: str, repo_name: str, function_name: str):
     validate_repo_id(owner, repo_name)
+    _check_text(function_name, config.MAX_SYMBOL_CHARS, "function_name")
     graph = get_graph(owner, repo_name)
     if not graph:
         raise HTTPException(status_code=404, detail="Repo not found")
-    node_id = graph.resolve_node(function_name)
-    if not node_id:
+    matches = graph.find_symbols(function_name)
+    if not matches:
         raise HTTPException(status_code=404, detail="Function not found")
+    if len(matches) > 1:
+        raise HTTPException(status_code=409, detail=ambiguity_detail(graph, function_name, matches, owner, repo_name))
+    node_id = matches[0]
     callers= [graph.G.nodes[nid].get('name', nid) for nid in graph.get_callers(node_id)]
     callees = [graph.G.nodes[nid].get('name', nid) for nid in graph.get_callees(node_id)]
     return {
@@ -101,26 +146,51 @@ async def query_endpoint(owner: str, repo_name: str, function_name: str):
         }
     
 @app.post("/repos/{owner}/{repo_name}/index")
-def index_repo_endpoint(owner: str, repo_name: str):
+def index_repo_endpoint(owner: str, repo_name: str, refresh: bool = False):
+    """Re-index the local checkout. By default git is never touched; refresh=true first fast-forwards the checkout to
+    the remote's current HEAD (refused if origin differs or tracked files are modified)."""
     ref = validate_repo_id(owner, repo_name)
     with repo_operation(ref):
         path = checkout_path(ref)
         if not os.path.exists(path):
             raise HTTPException(status_code=404, detail="Repo not found")
-        graph = index_repo(owner, repo_name)
-    return {
+        refreshed = None
+        if refresh:
+            try:
+                refreshed = refresh_checkout(ref)
+            except RefreshRefused as e:
+                raise HTTPException(status_code=409, detail=str(e))
+            except RefreshFailed as e:
+                raise HTTPException(status_code=500, detail=str(e))
+            moved = refreshed["changed"]
+            try:
+                graph = index_repo(owner, repo_name, refreshed_from=refreshed["previous"] if moved else None)
+            except BaseException:
+                # Keep the checkout in step with the still-stored previous index.
+                if moved:
+                    rollback_checkout(ref, refreshed["previous"])
+                raise
+        else:
+            graph = index_repo(owner, repo_name)
+        commit_sha = manifest.get_commit_sha(path)
+    result = {
         "message": "Repo indexed successfully",
         "owner": owner,
         "repo_name": repo_name,
         "graph": {
             "nodes": graph.G.number_of_nodes(),
             "edges": graph.G.number_of_edges()
-        }
+        },
+        "commit_sha": commit_sha,
     }
+    if refreshed is not None:
+        result["refresh"] = refreshed
+    return result
 
 @app.get("/repos/{owner}/{repo_name}/search")
 def search_endpoint(owner: str, repo_name: str, query: str):
     validate_repo_id(owner, repo_name)
+    _check_text(query, config.MAX_QUESTION_CHARS, "query")
     results = search(owner, repo_name, query)
     if not results:
         raise HTTPException(status_code=404, detail="No results found")
@@ -129,6 +199,7 @@ def search_endpoint(owner: str, repo_name: str, query: str):
 @app.post("/repos/{owner}/{repo_name}/ask")
 def ask_endpoint(owner: str, repo_name: str, query: Query):
     validate_repo_id(owner, repo_name)
+    _check_text(query.question, config.MAX_QUESTION_CHARS, "question")
     result = answer_question(owner, repo_name, query.question)
     if not result:
         raise HTTPException(status_code=404, detail="Could not answer question")
@@ -138,8 +209,9 @@ def ask_endpoint(owner: str, repo_name: str, query: Query):
 
 @app.get("/repos/{owner}/{repo_name}/debug")
 def debug_endpoint(owner: str, repo_name: str, question: str = ""):
-    from app.rag.engine import resolve_seed_node
+    from app.rag.engine import question_direction, resolve_seed_node
     validate_repo_id(owner, repo_name)
+    _check_text(question, config.MAX_QUESTION_CHARS, "question", allow_empty=True)
     graph = get_graph(owner, repo_name)
     if not graph:
         return {"error": "Graph not loaded. Re-index first."}
@@ -162,11 +234,9 @@ def debug_endpoint(owner: str, repo_name: str, question: str = ""):
     
     if question:
         vector_res = search(owner, repo_name, question, n_results=5)
-        seed = resolve_seed_node(graph, question, vector_res)
+        seed = resolve_seed_node(graph, question, vector_res, checkout_path(validate_repo_id(owner, repo_name)))
         seed_name = graph.G.nodes[seed].get('name') if seed else None
-        reverse_keywords = ("who calls", "what calls", "where is", "called by", "callers", "uses of", "depend on", "impact")
-        is_reverse = any(kw in question.lower() for kw in reverse_keywords)
-        traversal_dir = "in" if is_reverse else "out"
+        traversal_dir = question_direction(question)
         bfs_result = graph.bfs(seed, max_depth=4, max_nodes=15, direction=traversal_dir) if seed else []
         bfs_names = [graph.G.nodes[n].get('name', n) for n in bfs_result] if bfs_result else []
         result["seed_node_id"] = seed
@@ -198,13 +268,11 @@ def get_graph_visual(owner: str, repo_name: str, layout: bool = True):
 
     nodes = []
     for node_id, attrs in graph.G.nodes(data=True):
-        node_type = attrs.get('type', 'module') 
-        if 'class' in str(attrs.get('name', '')).lower(): node_type = 'class'
         nodes.append({
             "id": str(node_id),
-            "data": { 
+            "data": {
                 "label": attrs.get('name', str(node_id)),
-                "type": node_type 
+                "type": attrs.get('type', 'module')
             },
             "position": { "x": pos[node_id][0] * 1000, "y": pos[node_id][1] * 1000 }
         })

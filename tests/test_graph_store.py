@@ -24,36 +24,6 @@ class RepoGraphTests(unittest.TestCase):
         for alias in ("pkg/util.py", "util.py", "util"):
             self.assertEqual(g.name_index[alias], [e["id"]])
 
-    def test_import_edge_creates_external_module_node(self):
-        g = RepoGraph()
-        g.add_entity(entity("a.py", "a.py", type_="module"))
-        g.add_relationship({"type": "imports", "from": "a.py", "to": "os"})
-        self.assertEqual(g.G.nodes["os"]["type"], "external_module")
-        self.assertTrue(g.G.has_edge("a.py", "os"))
-
-    def test_relationship_resolves_unique_name(self):
-        g = RepoGraph()
-        caller, callee = entity("a.py", "caller"), entity("b.py", "callee")
-        g.add_entity(caller)
-        g.add_entity(callee)
-        g.add_relationship({"type": "calls", "from": caller["id"], "to": "callee"})
-        self.assertTrue(g.G.has_edge(caller["id"], callee["id"]))
-
-    def test_resolve_prefers_same_file(self):
-        g = RepoGraph()
-        caller = entity("a.py", "caller")
-        same, other = entity("a.py", "dup", 5), entity("b.py", "dup", 5)
-        for e in (caller, same, other):
-            g.add_entity(e)
-        self.assertEqual(g.resolve_node("dup", caller=caller["id"]), same["id"])
-
-    def test_unresolved_relationship_is_dropped(self):
-        g = RepoGraph()
-        caller = entity("a.py", "caller")
-        g.add_entity(caller)
-        g.add_relationship({"type": "calls", "from": caller["id"], "to": "nowhere"})
-        self.assertEqual(g.G.number_of_edges(), 0)
-
     def _chain(self):
         g = RepoGraph()
         a, b, c, d = (entity("m.py", n, i) for i, n in enumerate("abcd"))

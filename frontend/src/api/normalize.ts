@@ -36,18 +36,18 @@ export function toRepoRelativePath(file: string | null | undefined, owner: strin
   return i === -1 ? p : p.slice(i + marker.length)
 }
 
-/** Backend lines are tree-sitter rows (0-based); editors and humans count from 1. */
+/** `/ask` source lines are already 1-based ("None-None" when unknown). `/search` metadata is still 0-based; see toSearchHits. */
 export function parseLineRange(lines: string): { startLine: number; endLine: number } | null {
   const m = /^(\d+)-(\d+)$/.exec(lines)
-  return m ? { startLine: Number(m[1]) + 1, endLine: Number(m[2]) + 1 } : null
+  return m ? { startLine: Number(m[1]), endLine: Number(m[2]) } : null
 }
 
 export type NodeKind = 'module' | 'function' | 'class' | 'external' | 'unknown'
 
 /**
- * Maps the backend's `data.type`. The graph endpoint rewrites the type to the literal "class" for any
- * node whose *name contains "class"*, which hits methods too (e.g. `Foo.test_subclass_types`), so a
- * dotted name is treated as a method.
+ * Maps the backend's `data.type`. Older backends rewrote the type to the literal "class" for any node whose
+ * *name contains "class"*, which hit methods too (e.g. `Foo.test_subclass_types`), so for that legacy value a
+ * dotted name is treated as a method. Current backends send the stored type unchanged.
  */
 export function nodeKind(type: string, label = ''): NodeKind {
   switch (type) {

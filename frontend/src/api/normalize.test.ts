@@ -50,8 +50,8 @@ describe('toRepoRelativePath', () => {
 })
 
 describe('parseLineRange', () => {
-  it('converts 0-based rows to 1-based lines', () => {
-    expect(parseLineRange('751-828')).toEqual({ startLine: 752, endLine: 829 })
+  it('reads the backend\'s 1-based range as is (no further +1)', () => {
+    expect(parseLineRange('752-829')).toEqual({ startLine: 752, endLine: 829 })
   })
 
   it('returns null for the backend\'s "None-None"', () => {

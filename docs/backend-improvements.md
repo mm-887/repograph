@@ -1,4 +1,4 @@
-Current Milestone: M5 verified, awaiting approval to start M6 (update this line when a milestone is approved or verified)
+Current Milestone: M7 (M7a, M7b and M7c, Issues 13-15) verified; the planned backlog is complete, awaiting your direction (update this line when a milestone is approved or verified)
 
 Global Constraints
 
@@ -733,7 +733,28 @@ Re-index affected repositories after the graph model changes. Update frontend no
 
 Milestone M6 — Retrieval Attribution and API Correctness
 
-Status: Planned
+Status: Verified (see M6 Completion Evidence below; covers Issues 10, 11 and 12)
+
+Approved decisions (2026-10-21): `/ask` `sources[].lines` becomes 1-based in place, with the frontend change in the same milestone; an ambiguous `/query` name returns 409 with a string detail; LLM quota errors return 429 and every other LLM failure 500 with a distinct readable detail (never 502-504).
+
+M6 Completion Evidence (no commit made, nothing staged)
+
+- Commands: `venv/Scripts/python -m unittest discover -s tests` ran 220 tests: OK, 2 skipped (the two symlink-escape tests, as before). `venv/Scripts/python -m compileall app` succeeded. `cd frontend && npm test`: 123 passed, 28 skipped (unchanged), `npm run lint` clean, `npm run build` succeeded. `data/` still holds only chromadb, graphs and repositories; the 6 pickles are untouched and no manifest or `data/tmp` was created. No live clone, `/ask`, re-index or live frontend test was run.
+- New: tests/test_attribution_api.py (`/query` ambiguity, `/debug`-`/ask` direction table, LLM error mapping, MCP tools), tests/test_llm.py (`GeminiProvider` with a fake client, factory). Changed: app/rag/engine.py, app/graph/store.py, app/main.py, app/mcp_server.py, app/llm/interface.py, app/llm/gemini_provider.py, app/llm/factory.py, app/config.py (`GEMINI_MODEL`), tests/test_rag_engine.py, frontend/src/api/normalize.ts, normalize.test.ts and `__fixtures__/ask.json`.
+- Issue 10: `line_range` reports 1-based `start-end` (or `None-None` when unknown) in `sources[].lines`, prompt metadata lines, module outlines and a new `Lines:` row in every code header. Stored graph rows, node ids and `/search` metadata stay 0-based (no re-index). The fallback path (no traversal) now cites a hit in `sources` and `traversed_path` (same order) only when it maps to a graph node and its code was actually added to the prompt; Chroma-only hits, hits dropped by the budget and the no-graph case are not cited. `question_direction` in rag/engine.py is shared by `/ask` and `/debug`: the old `/ask` regex plus `uses of`, `usages of`, `impact`, `affected by`, `dependents of` and `what/who/which ... depends on` for reverse, with the `execution flow`/`call flow`/`trace`/`how does` forward override. Bare `depend on` no longer counts, so "what does X depend on" is forward. Frontend: `parseLineRange` no longer adds 1 (its `/ask` input is already 1-based); `toSearchHits` keeps its +1.
+- Issue 11: `RepoGraph.find_symbols` returns every match without guessing (exact node id, exact `name_index` name, then a dotted suffix such as `Inner.go` -> `Outer.Inner.go`). `/query` returns 404 for none, the unchanged payload for one match, and 409 with a string detail for several. The detail lists at most 10 matches as repo-relative `file line N` (absolute server paths are not exposed) and the total. The MCP trace and callers tools return `{error, candidates}` with node ids on ambiguity.
+- Issue 12: `LLMError` subclasses (`LLMQuotaExceeded`, `LLMUnavailable`, `LLMEmptyResponse`, `LLMNotConfigured`) carry fixed safe messages. `GeminiProvider` maps 429 to quota (not retried), 401/403 to not configured (not retried), other client errors to a generic error (not retried), and `ServerError`/transport errors to unavailable after 3 attempts. An empty or blank model reply raises `LLMEmptyResponse` (the engine also guards other providers). `GEMINI_MODEL` (default `gemini-3-flash-preview`) replaces the hardcoded model, and `get_llm_provider` keeps one provider per process. `main.py` turns an `LLMError` into 429 (quota) or 500 with `{"detail": message}`; the MCP `repo_ask` returns `{"error": message}`.
+- API contract (approved): `/ask` `lines` is 1-based; fallback answers can include `sources`/`traversed_path`; `/debug` direction now matches `/ask`; `/query` accepts a node id and answers 409 for an ambiguous name (before, it picked a node or answered 404); `/ask` LLM failures are 429/500 with string details (before, a bare 500, or `answer: null`). The frontend needed no schema change; its bare-500 rewrite in `askQuestion` stays for older backends.
+- Data impact: none. No re-index; existing pickles and Chroma collections are unchanged.
+
+Remaining limitations / follow-ups:
+
+- A name shared by several files with the same qualified name (for example two `util.py` modules) can only be disambiguated by node id, and ids are absolute paths available from `/graph`; there is no repo-relative id syntax.
+- `resolve_node` is no longer used by `/query` or MCP; it remains for the legacy `add_relationship` and its test (Issue 15 cleanup).
+- `/ask` `lines` 1-based while `/search` metadata and node ids stay 0-based, so the two endpoints still disagree by one; the frontend converts only the `/search` side.
+- The `GeminiProvider` was tested against a fake client only; real error shapes (`ClientError.code`) were checked against the installed google-genai source, not a live call.
+- The frontend does not special-case 429 or the 409 `/query` detail; both show the backend's string as a `client` error.
+- Importing `app.mcp_server` in the test process changes log formatting on the console (cosmetic).
 
 Issue 10 — Answers Can Have Incomplete or Incorrect Source References
 
@@ -849,7 +870,70 @@ None.
 
 Milestone M7 — Resource Limits, Refresh Behavior, and Maintenance
 
-Status: Planned
+Status: Verified. Split into M7a (Issue 13), M7b (Issue 15) and M7c (Issue 14), each verified and followed by an approval stop.
+
+Approved decisions (2026-10-21): order 13, 15, 14; `/index?refresh=true` is opt-in (default `/index` and the `/clone` reuse path never touch git); request forgery is handled with Origin and Host checks; repo size is handled by a shallow clone plus index caps. Approving the plan also approved the M7b change of `/graph` returning the stored node `type` instead of the name heuristic.
+
+M7a Completion Evidence (Issue 13; no commit made, nothing staged)
+
+- Commands: `venv/Scripts/python -m unittest discover -s tests` ran 244 tests: OK, 2 skipped (the two symlink-escape tests, as before; was 220). `venv/Scripts/python -m compileall app` succeeded. `cd frontend && npm test`: 123 passed, 28 skipped (unchanged), `npm run lint` clean, `npm run build` succeeded. `data/` still holds only chromadb, graphs and repositories; the 6 pickles are untouched and no manifest or `data/tmp` was created. No live clone, `/ask`, re-index or live frontend test was run.
+- New: tests/test_limits.py, tests/test_request_forgery.py. Changed: app/config.py, app/main.py, app/parser/pipeline.py, app/github/sync.py, app/mcp_server.py, tests/harness.py (adds `testserver` to `ALLOWED_HOSTS`), tests/test_sync.py and tests/test_api.py (their `clone_from` fakes accept `depth`).
+- Limits (env-overridable, `config.py`): `MAX_QUESTION_CHARS` 2000 (`/ask`, `/debug`, `/search`, MCP `repo_ask` and `repo_search_symbols`), `MAX_SYMBOL_CHARS` 300 (`/query`), `MCP_MAX_SEARCH_RESULTS` 20 (MCP `limit` is clamped to 1..20), `INDEX_MAX_FILES` 20000, `INDEX_MAX_TOTAL_BYTES` 100 MB. Text over the limit, or empty on `/ask`, `/search`, `/query`, gets a 400 with a string detail before any search or LLM call (`/debug` still allows an empty question). The MCP tools return `{error}`.
+- Indexing caps: `pipeline.check_workload` walks the checkout (same exclusions as indexing) and raises `IndexLimitExceeded` before anything is parsed, so no manifest, vector or pickle write happens and the previous index stays. `/clone` and `/index` answer 413 with a string detail; a cloned checkout over the cap is kept (never deleted) but not indexed.
+- Clone: `Repo.clone_from(..., depth=1)`. New checkouts are shallow; `get_commit_sha` still works. Existing checkouts are unchanged.
+- Request forgery: a middleware in `main.py` returns 400 when the Host (port stripped, IPv6 brackets handled) is not in `ALLOWED_HOSTS` (DNS rebinding) and 403 when a non-GET/HEAD/OPTIONS request carries an `Origin` outside `ALLOWED_ORIGINS` (including `null`). A request with no Origin (curl, scripts) is allowed. Defaults: localhost and 127.0.0.1 on ports 5173-5175. CORS uses the same origin list (5175 is new). Both lists are read per request. The Vite proxy keeps the browser's Origin and rewrites Host to 127.0.0.1:8000, so the frontend needed no change.
+- API contract: new 400 (text bounds, empty `/ask`, `/search`, `/query` input; bad Host), 403 (foreign Origin on a mutating request) and 413 (repo over the caps). There are no 502-504 responses and valid requests are unchanged. The frontend shows all of these as `client` errors with the backend's string.
+- Data impact: none. No re-index or migration.
+
+Remaining limitations / follow-ups:
+
+- No authentication or rate limiting: the backend is still for trusted local use. Any local process can call it, and a client that omits Origin is not a browser attack.
+- Bounds count characters, not tokens. The caps do not limit a single huge `ask`-time Chroma query or the total size of the pickle.
+- `INDEX_MAX_FILES`/`INDEX_MAX_TOTAL_BYTES` are first-pass defaults; django (about 2.9k files) fits with room to spare, but they were not tuned against larger repositories.
+- There is no limit on repository size before cloning (no GitHub API pre-check, not approved); only the shallow clone reduces the download.
+- The caps are checked once per request; the lock from M2 still only coordinates one process.
+
+M7b Completion Evidence (Issue 15; no commit made, nothing staged)
+
+- Commands: `venv/Scripts/python -m unittest discover -s tests` ran 248 tests: OK, 2 skipped (the two symlink-escape tests). `venv/Scripts/python -m compileall app` succeeded. `cd frontend && npm test`: 123 passed, 28 skipped (unchanged), `npm run lint` clean, `npm run build` succeeded. The real `data/` has the same 6 pickles; no data was deleted or migrated. No live clone, `/ask`, re-index or live frontend test was run by me.
+- Flaky check, reported honestly: the first full run of this milestone failed `test_full_flow_leaves_real_data_untouched` (a `data/chromadb` mtime changed). A uvicorn `--reload` and four MCP servers were running, and a new `data/graphs/django_django.manifest.json` appeared during the runs, so someone was indexing django through the live backend. The tests only write to temp directories; the immediate rerun passed. This is the known false-fail from M0: stop the live backend before the final verification run.
+- New: tests/test_cleanups.py (13 tests). Changed: app/config.py, app/main.py, app/rag/engine.py, app/mcp_server.py, app/graph/store.py, app/graph/manifest.py, frontend/src/api/normalize.ts (comment only), tests/test_graph_store.py, tests/test_rag_engine.py, tests/test_resolver.py.
+- `GITHUB_TOKEN` is optional: `config.TOKEN` is `None` without it and nothing else reads it. Only public repositories can be cloned (private clones are not implemented). The harness still sets a dummy value, which is harmless.
+- `/graph` node `data.type` is now the stored type (`module`, `function_definition`, `class_definition`, `external_module`) instead of the name heuristic that turned any name containing "class" into `class` (so `get_class_name` and `Widget.test_subclass_types` were mislabeled). This is the approved contract change. The frontend `nodeKind` already mapped the stored values; its legacy `'class'` case stays for older backends, and only its comment changed. The frontend fixtures were not edited.
+- Test paths: `engine.is_test_path(file, repo_root)` matches a `test`/`tests` directory, `test_*.py`, `*_test.py` and `conftest.py` on the path relative to the checkout. `resolve_seed_node` takes an optional `repo_root` (passed by `/ask` and `/debug` from `checkout_path`) and checks the node's `file` instead of the node id. Before, `"/tests/" in node_id` penalized every node of a checkout sitting below a `tests/` folder and missed `test_*.py` and `test/`. Without `repo_root` the whole path is inspected. This can change which node `/ask` picks as the seed for test files (the penalty is the same 0.2).
+- MCP: the `sys.path` insert now comes before all `app.*` imports. `repo_clone` returns `{error}` for an invalid URL, an existing checkout, a non-git folder or a failed clone instead of raising (an existing checkout was an exception before).
+- Dead code removed: `RepoGraph.resolve_node` and `RepoGraph.add_relationship` (the guessing resolver, unused since M5/M6; only tests called them). Their four unit tests were removed, `make_graph` in test_rag_engine.py adds edges directly, and the "linking must not use resolve_node" guard in test_resolver.py was dropped because the method no longer exists. They are methods, so existing pickles still load. Unused import removed: `os` in graph/manifest.py (an AST scan of `app/` found no other).
+- Not changed: ChromaDB ID retrieval already uses `include=[]` (M4). `requirements.txt` has no duplicates to remove. The frontend module-merging and `'class'` workarounds stay until all repositories are re-indexed.
+- API contract: only the `/graph` node type values above (approved). Status codes are unchanged.
+- Data impact: none. No re-index; pickles, manifests and Chroma collections are untouched.
+
+Remaining limitations / follow-ups:
+
+- The test-path rule is still a filename heuristic: it will not catch tests kept elsewhere (for example `spec/`), and a real module named `test_utils.py` is penalized.
+- Other callers of `resolve_seed_node` that omit `repo_root` fall back to the whole path.
+- Older pickled graphs still contain the old module-merging quirks (re-index to fix; not done here).
+
+M7c Completion Evidence (Issue 14; no commit made, nothing staged)
+
+- Commands: `venv/Scripts/python -m unittest discover -s tests` ran 266 tests: OK, 2 skipped (the two symlink-escape tests), and the same result on a second consecutive run. `venv/Scripts/python -m compileall app` succeeded. `cd frontend && npm test`: 123 passed, 28 skipped (unchanged), `npm run lint` clean, `npm run build` succeeded. No real git fetch, clone, `/ask`, re-index or live frontend test was run by me; the refresh tests use a fake `Repo`.
+- Flaky check, reported honestly: one full run failed `test_full_flow_leaves_real_data_untouched`. The live backend was indexing django at the time (`data/graphs/django_django.pickle` and `.manifest.json` appeared at 13:26-13:37 while I worked; my tests only write to temp directories). Two reruns passed. Stop the live backend before a final verification run.
+- The other failure in that run was mine: `test_api_manifest` asserted the exact `/index` keys; it now expects `commit_sha` as well (renamed `test_index_response_only_gains_commit_sha_and_manifest_written`).
+- New: tests/test_refresh.py (18 tests). Changed: app/github/sync.py, app/main.py, app/parser/pipeline.py, app/graph/manifest.py, tests/test_api_manifest.py.
+- Semantics (documented): re-indexing reprocesses the local checkout. Plain `POST /repos/{owner}/{repo}/index`, `/clone` reuse of an existing checkout and the MCP server never touch git. Only `POST /repos/{owner}/{repo}/index?refresh=true` refreshes the source first. The manifest `commit_sha` and the response `commit_sha` say which commit was indexed (HEAD of the local checkout).
+- Refresh (`sync.refresh_checkout`, under the same per-repo lock as clone and index): it refuses with 409 when `origin` is not `https://github.com/{owner}/{repo}` (`.git`, trailing slash and case ignored) or tracked files are modified (untracked files do not block); it never discards local work. It runs `git fetch origin HEAD` (adding `--depth=1` only when `.git/shallow` exists, so full checkouts stay full), reads `FETCH_HEAD`, and runs `git reset --hard <sha>` only when that differs from the current HEAD. A failed fetch or reset is a 500 with a sanitized string detail and the pickle, manifest and vectors stay as they were (a failed fetch also leaves the checkout unchanged). An unreadable checkout is also 500. It follows the remote's default-branch HEAD and resets the currently checked-out branch to it.
+- Rollback: if indexing fails after the checkout moved (any error, including the 413 caps), the checkout is reset to the previous SHA so it matches the still-stored index; a failed rollback is logged and never hides the original error. If nothing moved there is nothing to roll back.
+- Manifest: new additive field `refreshed_from` (the previous SHA when a refresh moved the checkout, otherwise null). `commit_sha` and `completed_at` were already recorded in M4.
+- API contract: `POST /index` always returns an extra `commit_sha` (HEAD of the local checkout, null if it cannot be read) and, only with `refresh=true`, `refresh: {previous, current, changed}`. New optional query parameter `refresh` (an invalid value is the usual 422). New 409/500 responses only for `refresh=true`. The frontend zod schema strips unknown keys and does not send the parameter. No 502-504.
+- Data impact: none applied. Nothing was refreshed or re-indexed. Using `refresh=true` on a real repository changes its checkout and rebuilds its graph and vectors (stale vectors are deleted, node ids change for edited files); a shallow checkout stays shallow.
+
+Remaining limitations / follow-ups:
+
+- The frontend has no refresh control; the parameter is only reachable through the API.
+- The hard reset removes files deleted upstream; tracked-file edits are refused, ignored and untracked files are left alone.
+- Rollback relies on the old commit's objects still being in the object store; a shallow checkout may lose them after git garbage collection.
+- A crash between the reset and the manifest write leaves the checkout ahead of the stored index; re-run `/index` to repair (the manifest reports `incomplete` once indexing has started).
+- The fetch uses the machine's git credentials and network and has no timeout.
+- The lock coordinates one process only (as in M2).
 
 Issue 13 — Resource Limits and Request Forgery
 

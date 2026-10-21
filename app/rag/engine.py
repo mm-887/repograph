@@ -1,9 +1,11 @@
 import re
 import numpy as np
 from app import config
+from app.github.repo_ref import checkout_path, validate_repo_id
 from app.graph.vector_store import search, embedding_func
 from app.graph.registry import get_graph
 from app.llm.factory import get_llm_provider
+from app.llm.interface import LLMEmptyResponse
 
 def select_nodes_for_full_code(graph, seed_node: str, traversed_nodes: list, question: str, max_full_code: int = 4) -> set:
     selected = {seed_node}
@@ -43,6 +45,29 @@ STOP_WORDS = frozenset({
 
 DEFINITION_TYPES = ("function_definition", "class_definition")
 
+REVERSE_PATTERN = re.compile(
+    r'\b(who|what|which)\b.*?\b(calls?|inherits?|subclasses?|depends on)\b'
+    r'|\b(called by|callers?|used by|invoked by|subclasses of|inherits from|inherited by|where is'
+    r'|uses of|usages of|impact|affected by|dependents of)\b',
+    re.IGNORECASE,
+)
+FORWARD_OVERRIDES = ("execution flow", "call flow", "trace", "how does")
+
+
+def question_direction(question: str) -> str:
+    """"in" for callers/subclasses/impact questions, otherwise "out". Shared by /ask and /debug."""
+    if any(kw in question.lower() for kw in FORWARD_OVERRIDES):
+        return "out"
+    return "in" if REVERSE_PATTERN.search(question) else "out"
+
+
+def line_range(data: dict) -> str:
+    """1-based "start-end" for display and sources. Graph and Chroma store 0-based tree-sitter rows."""
+    start, end = data.get('start_line'), data.get('end_line')
+    if start is None or end is None:
+        return "None-None"
+    return f"{start + 1}-{end + 1}"
+
 
 def collapse_vector_hits(graph, vector_res) -> list:
     """One entry per entity, in rank order. Chunks of the same entity collapse into the best-ranked one.
@@ -68,10 +93,30 @@ def collapse_vector_hits(graph, vector_res) -> list:
     return hits
 
 
-def resolve_seed_node(graph, question: str, vector_res: dict) -> str | None:
+def is_test_path(file, repo_root: str = None) -> bool:
+    """True for a file under a `test`/`tests` directory or named test_*.py, *_test.py or conftest.py.
+
+    Judged on the path relative to `repo_root`, so a checkout that merely sits below a folder named `tests` is not
+    penalized. Without `repo_root` the whole path is inspected.
+    """
+    if not file:
+        return False
+    path = str(file).replace("\\", "/")
+    if repo_root:
+        root = repo_root.replace("\\", "/").rstrip("/") + "/"
+        if path.lower().startswith(root.lower()):
+            path = path[len(root):]
+    *dirs, name = [p for p in path.split("/") if p] or [""]
+    if any(d.lower() in ("tests", "test") for d in dirs):
+        return True
+    name = name.lower()
+    return name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
+
+
+def resolve_seed_node(graph, question: str, vector_res: dict, repo_root: str = None) -> str | None:
     """Pick the node the traversal starts from.
 
-    score = 0.6 * lexical + 0.4 * semantic, with test-path and call-count adjustments.
+    score = 0.6 * lexical + 0.4 * semantic, with test-path (is_test_path, relative to repo_root) and call-count adjustments.
     semantic: 1 - 0.15 * rank of the entity's best-ranked chunk (a later chunk never lowers it).
     lexical: exact name match 1.0, leaf-only match 0.8, scaled by how ambiguous the name is (1 candidate 1.0,
     2-3 candidates 0.5, more 0.25). Tokens under 3 characters and common question words are ignored.
@@ -115,7 +160,7 @@ def resolve_seed_node(graph, question: str, vector_res: dict) -> str | None:
             continue
         score = (0.6 * candidate_scores[node_id]["lexical"]) + (0.4 * candidate_scores[node_id]["semantic"])
 
-        if "/tests/" in node_id.replace("\\", "/"):
+        if is_test_path(node_data.get('file'), repo_root):
             score -= 0.2
         out_calls = len([e for e in graph.G.successors(node_id) if graph.G.get_edge_data(node_id, e, {}).get('type') == 'calls'])
         score += min(out_calls, 5) * 0.02
@@ -199,12 +244,12 @@ def module_outline(graph, node_id: str) -> str:
     for _, data in sorted(defs, key=lambda d: d[0]):
         code = (data.get('code') or '').strip()
         signature = code.splitlines()[0] if code else ''
-        lines.append(f"{data.get('name')} (lines {data.get('start_line')}-{data.get('end_line')}): {signature}")
+        lines.append(f"{data.get('name')} (lines {line_range(data)}): {signature}")
     return "Module outline (file too large to include in full):\n" + "\n".join(lines)
 
 
 def metadata_line(data: dict, node_id: str) -> str:
-    return f"Symbol: {data.get('name', node_id)} | File: {data.get('file')} | Lines: {data.get('start_line')}-{data.get('end_line')}"
+    return f"Symbol: {data.get('name', node_id)} | File: {data.get('file')} | Lines: {line_range(data)}"
 
 
 def answer_question(owner:str, repo_name:str, question:str) -> dict:
@@ -212,19 +257,17 @@ def answer_question(owner:str, repo_name:str, question:str) -> dict:
     if not vector_res or not vector_res['documents'] or not vector_res['documents'][0]:
         return "No context found"
     graph = get_graph(owner, repo_name)
-    seed_node = resolve_seed_node(graph, question, vector_res)
-    hits = collapse_vector_hits(graph, vector_res)
+    seed_node = resolve_seed_node(graph, question, vector_res, checkout_path(validate_repo_id(owner, repo_name)))
+    hits =collapse_vector_hits(graph, vector_res)
 
     traversed_nodes = []
     relationships = []
     full_code_shown = set()
     ctx = ContextBuilder(config.RAG_CONTEXT_CHAR_BUDGET, config.RAG_SNIPPET_CHAR_LIMIT)
 
-    reverse_pattern = r'\b(who|what|which)\b.*?\b(calls?|inherits?|subclasses?)\b|\b(called by|callers?|used by|invoked by|subclasses of|inherits from|inherited by|where is)\b'
-    is_reverse = bool(re.search(reverse_pattern, question, re.IGNORECASE))
-    if any(kw in question.lower() for kw in ("execution flow", "call flow", "trace", "how does")):
-        is_reverse = False
-    traversal_dir = "in" if is_reverse else "out"
+    traversal_dir = question_direction(question)
+    is_reverse = traversal_dir == "in"
+    cited_nodes = []
 
     if graph and seed_node:
         traversed_nodes = graph.bfs(seed_node, max_depth=4, max_nodes=15, direction=traversal_dir) or []
@@ -252,7 +295,7 @@ def answer_question(owner:str, repo_name:str, question:str) -> dict:
             for node_id in ordered:
                 data = graph.G.nodes.get(node_id, {})
                 code = data.get('code')
-                header = f"File: {data.get('file')}\nSymbol: {data.get('name')}\nCode:\n"
+                header = f"File: {data.get('file')}\nSymbol: {data.get('name')}\nLines: {line_range(data)}\nCode:\n"
                 if code and data.get('type') == 'module' and len(code) > ctx.snippet_limit:
                     ctx.add_text("snippets", f"File: {data.get('file')}\nSymbol: {data.get('name')}\n" + module_outline(graph, node_id), max_len=ctx.snippet_limit)
                 elif code and ctx.add_code("snippets", header, code):
@@ -269,15 +312,22 @@ def answer_question(owner:str, repo_name:str, question:str) -> dict:
                 data = graph.G.nodes[hit["node_id"]] if hit["node_id"] else {}
                 code = data.get('code') if data.get('type') in DEFINITION_TYPES else None
                 file_path = data.get('file') or meta.get('file')
-                header = (f"File: {file_path}\n" if file_path else "") + (f"Symbol: {data.get('name')}\n" if data else "") + "Code:\n"
+                header = (f"File: {file_path}\n" if file_path else "") + (f"Symbol: {data.get('name')}\n" if data else "") + f"Lines: {line_range(data or meta)}\nCode:\n"
                 ctx.add_code("related", header, code or hit["doc"])
 
-    if not traversed_nodes:
+    if traversed_nodes:
+        cited_nodes = list(traversed_nodes)
+    else:
         for hit in hits:
             meta = hit["meta"]
-            ctx.add_code("snippets", f"File: {meta.get('file')}\nCode:\n", hit["doc"])
-
             node_id = hit["node_id"]
+            node_data = graph.G.nodes[node_id] if graph and node_id else {}
+            shown = ctx.add_code("snippets", f"File: {meta.get('file')}\nLines: {line_range(node_data or meta)}\nCode:\n", hit["doc"])
+            if shown and node_id:
+                # Cite only verified graph entities whose code is really in the prompt.
+                cited_nodes.append(node_id)
+                full_code_shown.add(node_id)
+
             if graph and node_id:
                 callers = [graph.G.nodes[nid].get('name', nid) for nid in graph.get_callers(node_id)]
                 callees = [graph.G.nodes[nid].get('name', nid) for nid in graph.get_callees(node_id)]
@@ -367,19 +417,21 @@ the repository.
     {related_block}"""
     provider = get_llm_provider()
     answer_text = provider.generate_response(system_prompt, user_prompt)
+    if not isinstance(answer_text, str) or not answer_text.strip():
+        raise LLMEmptyResponse()
     sources = []
-    for n in traversed_nodes:
+    for n in cited_nodes:
         data = graph.G.nodes.get(n, {})
         sources.append({
             "symbol": data.get("name", n),
             "file": data.get("file"),
-            "lines": f"{data.get('start_line')}-{data.get('end_line')}",
+            "lines": line_range(data),
             "hydrated": "full_code" if n in full_code_shown else "metadata"
         })
     return {
         "answer": answer_text,
         "seed_symbol": graph.G.nodes[seed_node].get("name", seed_node) if seed_node and graph.G.has_node(seed_node) else None,
         "traversal_direction": traversal_dir,
-        "traversed_path": [graph.G.nodes[n].get("name", n) for n in traversed_nodes],
+        "traversed_path": [graph.G.nodes[n].get("name", n) for n in cited_nodes],
         "sources": sources
     }

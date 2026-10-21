@@ -15,9 +15,10 @@ class ApiManifestTests(harness.IsolatedTestCase):
         self.write_repo("o", "r", harness.SAMPLE_FILES)
         return self.client.post("/repos/o/r/index")
 
-    def test_index_response_unchanged_and_manifest_written(self):
+    def test_index_response_only_gains_commit_sha_and_manifest_written(self):
         body = self._index().json()
-        self.assertEqual(set(body), {"message", "owner", "repo_name", "graph"})
+        # commit_sha was added in M7c; "refresh" appears only for ?refresh=true.
+        self.assertEqual(set(body), {"message", "owner", "repo_name", "graph", "commit_sha"})
         self.assertTrue(os.path.exists(os.path.join(self.graphs_dir, "o_r.manifest.json")))
 
     def test_debug_includes_index_status(self):

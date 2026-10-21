@@ -28,20 +28,20 @@ class SyncTests(harness.IsolatedTestCase):
     def test_success_publishes_to_final_path_and_leaves_no_temp(self):
         calls = []
 
-        def fake(url, to):
-            calls.append(url)
+        def fake(url, to, **kwargs):
+            calls.append((url, kwargs))
             _populate(to)
 
         with mock.patch("git.Repo.clone_from", side_effect=fake):
             path, owner, repo = clone_repo("https://github.com/o/r")
         self.assertEqual((owner, repo), ("o", "r"))
-        self.assertEqual(calls, ["https://github.com/o/r.git"])
+        self.assertEqual(calls, [("https://github.com/o/r.git", {"depth": 1})])
         self.assertTrue(os.path.isfile(os.path.join(path, ".git", "HEAD")))
         self.assertEqual(os.path.realpath(path), os.path.realpath(os.path.join(self.repos_dir, "o", "r")))
         self.assertEqual(self._tmp_entries(), [])
 
     def test_clone_failure_cleans_temp_even_with_readonly_files(self):
-        def fake(url, to):
+        def fake(url, to, **kwargs):
             _populate(to, readonly=True)
             raise GitCommandError("clone", 128, stderr="fatal: C:\\secret\\path token=abc")
 
@@ -61,7 +61,7 @@ class SyncTests(harness.IsolatedTestCase):
         self.assertEqual(self._tmp_entries(), [])
 
     def test_publish_failure_leaves_no_official_checkout(self):
-        with mock.patch("git.Repo.clone_from", side_effect=lambda url, to: _populate(to)), \
+        with mock.patch("git.Repo.clone_from", side_effect=lambda url, to, **kw: _populate(to)), \
                 mock.patch.object(sync.os, "rename", side_effect=PermissionError("denied")):
             with self.assertRaises(CloneFailed):
                 clone_repo("o/r")

@@ -188,7 +188,7 @@ class ApiTests(harness.IsolatedTestCase):
         self.assertTrue(os.path.isdir(folder))
 
     def test_clone_real_flow_publishes_checkout_and_indexes(self):
-        def fake_clone_from(url, to):
+        def fake_clone_from(url, to, **kwargs):
             self.assertEqual(url, "https://github.com/o/r.git")
             for rel, src in harness.SAMPLE_FILES.items():
                 with open(os.path.join(to, rel), "w") as f:

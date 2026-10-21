@@ -4,6 +4,7 @@ from unittest import mock
 
 from app import config
 from app.graph.store import RepoGraph
+from app.llm.interface import LLMEmptyResponse
 from app.rag import engine
 
 
@@ -17,7 +18,7 @@ def make_graph(entities, rels=()):
     for e in entities:
         g.add_entity(e)
     for src, dst, kind in rels:
-        g.add_relationship({"from": src["id"], "to": dst["id"], "type": kind})
+        g.G.add_edge(src["id"], dst["id"], type=kind)
     return g
 
 
@@ -101,7 +102,7 @@ class RagEngineTests(harness.IsolatedTestCase):
             result, prompt = self.ask(g, [big])
         self.assertIn("[truncated: showing 1000 of", prompt)
         self.assertLess(len(section(prompt, "code_snippets")), 1500)
-        self.assertEqual(result["sources"][0]["lines"], "3-2003")
+        self.assertEqual(result["sources"][0]["lines"], "4-2004")  # stored rows 3-2003, reported 1-based
         self.assertEqual(result["sources"][0]["hydrated"], "full_code")
 
     def test_oversized_module_seed_uses_outline(self):
@@ -162,7 +163,9 @@ class RagEngineTests(harness.IsolatedTestCase):
         alpha, beta, _, g = self.simple_graph()
         with mock.patch.object(g, "bfs", return_value=None):
             result, _ = self.ask(g, [alpha])
-        self.assertEqual(result["sources"], [])
+        # the seed's code is in the prompt, so the fallback cites it (it is a verified graph entity)
+        self.assertEqual([s["symbol"] for s in result["sources"]], ["alpha"])
+        self.assertEqual(result["traversed_path"], ["alpha"])
         harness.FAKE_VECTOR_STORE.search_result = {"ids": [["x"]], "documents": [["DOC_ONLY"]], "metadatas": [[{}]]}
         with mock.patch.object(engine, "get_graph", return_value=g):
             result = engine.answer_question("o", "r", "zzz")
@@ -183,7 +186,54 @@ class RagEngineTests(harness.IsolatedTestCase):
             self.assertEqual(set(s), {"symbol", "file", "lines", "hydrated"})
             self.assertIn(s["hydrated"], ("full_code", "metadata"))
         self.assertEqual(len(result["sources"]), len(result["traversed_path"]))
-        self.assertEqual(result["sources"][0]["lines"], "0-1")
+        self.assertEqual(result["sources"][0]["lines"], "1-2")  # stored rows 0-1, reported 1-based
+
+    def test_prompt_lines_are_one_based(self):
+        alpha, beta, gamma, g = self.simple_graph()
+        _, prompt = self.ask(g, [alpha, gamma])
+        self.assertIn("Symbol: alpha\nLines: 1-2\nCode:", prompt)
+        self.assertIn("Symbol: gamma\nLines: 1-2\nCode:", section(prompt, "semantically_related"))
+
+    def test_missing_lines_are_reported_honestly(self):
+        self.assertEqual(engine.line_range({}), "None-None")
+        self.assertEqual(engine.line_range({"start_line": 4, "end_line": None}), "None-None")
+        self.assertEqual(engine.line_range({"start_line": 0, "end_line": 0}), "1-1")
+
+    def test_fallback_cites_only_verified_hits_whose_code_is_in_the_prompt(self):
+        alpha, beta, gamma, g = self.simple_graph()
+        unknown = entity("ghost", "GHOST_BODY", file="ghost.py")  # in Chroma, not in the graph
+        with mock.patch.object(g, "bfs", return_value=None):
+            result, prompt = self.ask(g, [gamma, unknown])
+        self.assertIn("GHOST_BODY", prompt)
+        self.assertEqual(result["traversed_path"], ["gamma"])
+        self.assertEqual(result["sources"], [{"symbol": "gamma", "file": "other.py", "lines": "1-2", "hydrated": "full_code"}])
+
+    def test_fallback_does_not_cite_hits_dropped_by_the_budget(self):
+        big = entity("big", "x" * 3000)
+        g = make_graph([big])
+        with mock.patch.object(g, "bfs", return_value=None), mock.patch.object(config, "RAG_CONTEXT_CHAR_BUDGET", 150):
+            result, _ = self.ask(g, [big])
+        self.assertEqual(result["sources"], [])
+        self.assertEqual(result["traversed_path"], [])
+
+    def test_empty_llm_answer_raises(self):
+        alpha, _, _, g = self.simple_graph()
+        for blank in (None, "", "   \n"):
+            self.llm.answer = blank
+            with self.assertRaises(LLMEmptyResponse):
+                self.ask(g, [alpha])
+
+    def test_question_direction_table(self):
+        forward = ["how does alpha work", "trace alpha", "show the call flow of alpha", "what does alpha depend on",
+                   "explain alpha", "what is the execution flow when who calls alpha", "how does who calls work"]
+        reverse = ["who calls alpha", "what calls alpha?", "which functions call alpha", "callers of alpha",
+                   "where is alpha used", "what inherits from Base", "subclasses of Base", "alpha is called by what",
+                   "uses of alpha", "usages of alpha", "impact of changing alpha", "what is affected by alpha",
+                   "what depends on alpha", "dependents of alpha"]
+        for q in forward:
+            self.assertEqual(engine.question_direction(q), "out", q)
+        for q in reverse:
+            self.assertEqual(engine.question_direction(q), "in", q)
 
 
 if __name__ == "__main__":

@@ -43,12 +43,34 @@ def _inside(root, path):
         return False
 
 
+class IndexLimitExceeded(Exception):
+    """The checkout has more Python files or bytes than INDEX_MAX_FILES / INDEX_MAX_TOTAL_BYTES. The message is user-facing."""
+
+
+def check_workload(repo_path):
+    """Raise IndexLimitExceeded before any parsing if the checkout is over the file-count or total-size cap."""
+    files = 0
+    total = 0
+    for file_path in iter_python_files(repo_path):
+        files += 1
+        if files > config.INDEX_MAX_FILES:
+            raise IndexLimitExceeded(f"Repository has more than {config.INDEX_MAX_FILES} Python files; indexing was not started.")
+        try:
+            total += os.path.getsize(file_path)
+        except OSError:
+            continue
+        if total > config.INDEX_MAX_TOTAL_BYTES:
+            raise IndexLimitExceeded(f"Python files exceed {config.INDEX_MAX_TOTAL_BYTES} bytes in total; indexing was not started.")
+
+
 def build_graph(owner, repo_name):
     """Parse the checkout into a graph. Returns (graph, entities, report); one bad file never aborts the run.
 
     report = {"parsed": int, "skipped": [{"path": <repo-relative>, "reason": <short code>}]}
+    Raises IndexLimitExceeded before parsing when the checkout is over the workload caps.
     """
     repo_path = checkout_path(validate_repo_id(owner, repo_name))
+    check_workload(repo_path)
     repo_graph = RepoGraph()
     all_entities = []
     all_relationships = []
@@ -99,7 +121,7 @@ def process_repo(owner, repo_name):
     return repo_graph
 
 
-def index_repo(owner, repo_name):
+def index_repo(owner, repo_name, refreshed_from=None):
     """Build, index vectors and persist the graph, recording an index manifest around the writes.
 
     The manifest is written as state 'indexing' before any store changes and as 'complete' only after the
@@ -107,7 +129,7 @@ def index_repo(owner, repo_name):
     """
     repo_graph, all_entities, report = build_graph(owner, repo_name)
     repo_path = checkout_path(validate_repo_id(owner, repo_name))
-    pending = manifest.begin_manifest(owner, repo_name, repo_path, report)
+    pending = manifest.begin_manifest(owner, repo_name, repo_path, report, refreshed_from=refreshed_from)
     vector_result = index_entities(owner, repo_name, all_entities)
     store_graph(owner, repo_name, repo_graph)
     manifest.complete_manifest(owner, repo_name, pending, repo_graph, vector_result)

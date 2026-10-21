@@ -2,7 +2,6 @@
 mismatched index can be detected. Stored next to the pickle as data/graphs/{owner}_{repo}.manifest.json."""
 import json
 import logging
-import os
 import uuid
 from datetime import datetime, timezone
 
@@ -45,8 +44,11 @@ def write_manifest(owner, repo_name, data):
     atomic_write(manifest_path(owner, repo_name), lambda f: json.dump(data, f, indent=2), mode="w")
 
 
-def begin_manifest(owner, repo_name, repo_path, report):
-    """Write a manifest in state 'indexing' before any store is modified; returns it."""
+def begin_manifest(owner, repo_name, repo_path, report, refreshed_from=None):
+    """Write a manifest in state 'indexing' before any store is modified; returns it.
+
+    refreshed_from: the commit SHA the checkout was at before an explicit refresh moved it (None otherwise).
+    """
     skipped = report.get("skipped", [])
     data = {
         "manifest_version": MANIFEST_VERSION,
@@ -56,6 +58,7 @@ def begin_manifest(owner, repo_name, repo_path, report):
         "started_at": now_iso(),
         "completed_at": None,
         "commit_sha": get_commit_sha(repo_path),
+        "refreshed_from": refreshed_from,
         "graph": None,
         "vectors": None,
         "files": {"parsed": report.get("parsed", 0), "skipped": len(skipped)},

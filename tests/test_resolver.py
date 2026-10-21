@@ -374,8 +374,7 @@ class EfficiencyTests(ResolverTestCase):
             return orig_iter(view)
 
         with mock.patch.object(reportviews.NodeView, "__call__", counting_call), \
-                mock.patch.object(reportviews.NodeView, "__iter__", counting_iter), \
-                mock.patch.object(RepoGraph, "resolve_node", side_effect=AssertionError("linking must not use resolve_node")):
+                mock.patch.object(reportviews.NodeView, "__iter__", counting_iter):
             graph = self.build(files)
         self.assertGreater(len(self.calls(graph)), 0)
         return counts

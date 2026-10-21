@@ -5,6 +5,45 @@ import networkx as nx
 # 2: qualified names for nested definitions, scope `defines` edges, imports from module entities (resolver.py).
 GRAPH_SCHEMA_VERSION = 2
 
+MAX_CANDIDATES = 10
+
+
+def display_path(file, owner: str = None, repo: str = None):
+    """Repo-relative path for a stored absolute file path, so errors do not expose the server's layout."""
+    if not file or not owner or not repo:
+        return file
+    path = str(file).replace('\\', '/')
+    for marker in (f"/repositories/{owner}/{repo}/", f"/{owner}/{repo}/"):
+        head, found, tail = path.partition(marker)
+        if found and tail:
+            return tail
+    return path.rsplit('/', 1)[-1]
+
+
+def symbol_candidates(graph, matches: list, owner: str = None, repo: str = None, limit: int = MAX_CANDIDATES) -> list:
+    """Describe ambiguous matches for a client: node id, qualified name, file and 1-based line (None for modules)."""
+    out = []
+    for node_id in matches[:limit]:
+        data = graph.G.nodes.get(node_id, {})
+        start = data.get('start_line')
+        out.append({
+            "node_id": node_id,
+            "name": data.get('name', node_id),
+            "file": display_path(data.get('file'), owner, repo),
+            "line": start + 1 if isinstance(start, int) and data.get('type') != 'module' else None,
+        })
+    return out
+
+
+def ambiguity_detail(graph, name: str, matches: list, owner: str = None, repo: str = None) -> str:
+    shown = []
+    for c in symbol_candidates(graph, matches, owner, repo):
+        where = f"{c['file']} line {c['line']}" if c['line'] is not None else f"{c['file']}"
+        shown.append(f"{c['name']} ({where})")
+    more = f", and {len(matches) - len(shown)} more" if len(matches) > len(shown) else ""
+    return f"'{name}' is ambiguous: {len(matches)} matches: " + "; ".join(shown) + more + ". Pass a qualified name (for example Class.method) or a node id."
+
+
 class RepoGraph:
     def __init__(self):
         self.G = nx.DiGraph()
@@ -21,74 +60,27 @@ class RepoGraph:
                 if alias != entity['name']:
                     self.name_index.setdefault(alias, []).append(entity['id'])
 
-    def resolve_node(self, name:str, caller:str = None):
-        caller_data = self.G.nodes.get(caller, {}) if caller else {}
-        caller_file = caller_data.get('file')
-        caller_name = caller_data.get('name', '')
-        caller_class = caller_name.split('.')[0] if '.' in caller_name else None
-        
+    def find_symbols(self, name: str) -> list:
+        """Every node a user-supplied symbol could mean, without picking one.
+
+        An exact node id wins, then an exact name_index hit. A dotted name with no exact hit also matches
+        names ending in ".<name>" (so `Inner.run` finds `Outer.Inner.run`).
+        """
         if not name:
-            return None
+            return []
+        if self.G.has_node(name):
+            return [name]
         if name in self.name_index:
-            candidates = self.name_index[name]
-            if len(candidates) == 1:
-                return candidates[0]
-            else:
-                if caller_file:
-                    for node_id in candidates:
-                        if self.G.nodes.get(node_id,{}).get('file') == caller_file:
-                            return node_id
-                candidates = [c for c in candidates if "/tests/" not in c.replace("\\", "/") and "test_" not in c]
-                if len(candidates) == 1:
-                    return candidates[0]
-
-        leaf = name.split('.')[-1]
-        if caller_class:
-            scoped_name = f"{caller_class}.{leaf}"
-            if scoped_name in self.name_index:
-                return self.name_index[scoped_name][0]
-
+            return list(dict.fromkeys(self.name_index[name]))
         if '.' in name:
-            matches = []
-            for node_id, node_data in self.G.nodes(data=True):
-                if node_data.get('name','').endswith(f".{leaf}") and node_id != caller:
-                    matches.append(node_id)
-            if len(matches) == 1:
-                return matches[0]
-            if matches and caller_file:
-                for match in matches:
-                    if self.G.nodes.get(match,{}).get('file') == caller_file:
-                        return match
-            return None
-            
-        matches = []
-        for node_id, node_data in self.G.nodes(data=True):
-            if node_data.get('name','') == leaf and node_id != caller:
-                matches.append(node_id)
-        if len(matches) == 1:
-            return matches[0]
-        if matches and caller_file:
-            for match in matches:
-                if self.G.nodes.get(match,{}).get('file') == caller_file:
-                    return match
-        return None
-    def add_relationship(self, relationship):
-        caller = relationship['from']
-        callee = relationship['to']
-        rel_type = relationship.get('type')
-        if rel_type == 'imports':
-            if not self.G.has_node(caller):
-                self.G.add_node(caller, type='module')
-            if not self.G.has_node(callee):
-                self.G.add_node(callee, type='external_module')
-            self.G.add_edge(caller, callee, **relationship)
-        else:
-            src = caller if self.G.has_node(caller) else None
-            dst = callee if self.G.has_node(callee) else self.resolve_node(callee, caller = src)
+            suffix = f".{name}"
+            found = []
+            for indexed_name, ids in self.name_index.items():
+                if indexed_name.endswith(suffix):
+                    found.extend(ids)
+            return list(dict.fromkeys(found))
+        return []
 
-            if src and dst:
-                self.G.add_edge(src, dst, **relationship)
-    
     def get_callers(self, func_name):
         return [n for n in self.G.predecessors(func_name) if self.G.edges[n, func_name].get('type') == 'calls']
 

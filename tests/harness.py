@@ -128,6 +128,11 @@ class IsolatedTestCase(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+        # TestClient sends Host: testserver.
+        hosts_patch = mock.patch.object(config, "ALLOWED_HOSTS", list(config.ALLOWED_HOSTS) + ["testserver"])
+        hosts_patch.start()
+        self.addCleanup(hosts_patch.stop)
+
         registry.REGISTRY.clear()
         registry._SIGNATURES.clear()
         self.addCleanup(registry.REGISTRY.clear)
