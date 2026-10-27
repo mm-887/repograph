@@ -147,8 +147,6 @@ async def query_endpoint(owner: str, repo_name: str, function_name: str):
     
 @app.post("/repos/{owner}/{repo_name}/index")
 def index_repo_endpoint(owner: str, repo_name: str, refresh: bool = True):
-    """Re-index the local checkout. By default git is never touched; refresh=true first fast-forwards the checkout to
-    the remote's current HEAD (refused if origin differs or tracked files are modified)."""
     ref = validate_repo_id(owner, repo_name)
     with repo_operation(ref):
         path = checkout_path(ref)

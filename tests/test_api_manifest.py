@@ -13,7 +13,7 @@ class ApiManifestTests(harness.IsolatedTestCase):
 
     def _index(self):
         self.write_repo("o", "r", harness.SAMPLE_FILES)
-        return self.client.post("/repos/o/r/index")
+        return self.client.post("/repos/o/r/index?refresh=false")
 
     def test_index_response_only_gains_commit_sha_and_manifest_written(self):
         body = self._index().json()

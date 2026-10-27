@@ -17,7 +17,7 @@ class ApiTests(harness.IsolatedTestCase):
 
     def _index(self, owner="o", repo="r"):
         self.write_repo(owner, repo, harness.SAMPLE_FILES)
-        return self.client.post(f"/repos/{owner}/{repo}/index")
+        return self.client.post(f"/repos/{owner}/{repo}/index?refresh=false")
 
     def test_root(self):
         r = self.client.get("/")
@@ -25,7 +25,7 @@ class ApiTests(harness.IsolatedTestCase):
         self.assertEqual(r.json()["app"], "RepoGraph")
 
     def test_index_missing_repo_404(self):
-        r = self.client.post("/repos/o/missing/index")
+        r = self.client.post("/repos/o/missing/index?refresh=false")
         self.assertEqual(r.status_code, 404)
         self.assertEqual(r.json()["detail"], "Repo not found")
 
@@ -48,6 +48,21 @@ class ApiTests(harness.IsolatedTestCase):
         self.assertEqual(set(node["data"]), {"label", "type"})
         self.assertEqual(set(node["position"]), {"x", "y"})
         self.assertEqual(set(body["edges"][0]), {"id", "source", "target", "type", "animated", "style"})
+
+    def test_graph_layout_defaults_to_the_cheap_spiral(self):
+        self._index()
+        with mock.patch.object(main.nx, "spring_layout", side_effect=AssertionError("spring_layout must be opt-in")):
+            default = self.client.get("/repos/o/r/graph")
+            explicit_false = self.client.get("/repos/o/r/graph", params={"layout": "false"})
+        self.assertEqual(default.status_code, 200)
+        self.assertEqual(default.json(), explicit_false.json())
+
+    def test_graph_layout_true_runs_spring_layout(self):
+        self._index()
+        with mock.patch.object(main.nx, "spring_layout", wraps=main.nx.spring_layout) as spring:
+            r = self.client.get("/repos/o/r/graph", params={"layout": "true"})
+        self.assertEqual(r.status_code, 200)
+        spring.assert_called_once()
 
     def test_graph_edges_carry_relationship_type(self):
         self._index()
@@ -205,6 +220,6 @@ class ApiTests(harness.IsolatedTestCase):
     def test_index_invalid_names_are_400_and_never_walk_files(self):
         for owner, repo in (("%2e%2e", "r"), ("o", "%2e%2e"), ("o", "r-"), ("o", "con"), ("o_x", "r"), ("o", "%5C..%5C")):
             with mock.patch("pathlib.Path.rglob", side_effect=AssertionError("rglob")):
-                r = self.client.post(f"/repos/{owner}/{repo}/index")
+                r = self.client.post(f"/repos/{owner}/{repo}/index?refresh=false")
             self.assertEqual(r.status_code, 400, (owner, repo))
             self.assertIsInstance(r.json()["detail"], str)

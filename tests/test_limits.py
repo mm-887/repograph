@@ -14,7 +14,7 @@ class TextLimitTests(harness.IsolatedTestCase):
         super().setUp()
         self.client = TestClient(main.app)
         self.write_repo("o", "r", harness.SAMPLE_FILES)
-        self.client.post("/repos/o/r/index")
+        self.client.post("/repos/o/r/index?refresh=false")
         harness.FAKE_VECTOR_STORE.reset()
 
     def _text(self, n):
@@ -76,9 +76,9 @@ class WorkloadLimitTests(harness.IsolatedTestCase):
     def test_file_count_cap_boundary(self):
         self.write_repo("o", "r", {"a.py": "x = 1\n", "b.py": "y = 2\n"})
         self._patch(INDEX_MAX_FILES=2)
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
         self._patch(INDEX_MAX_FILES=1)
-        r = self.client.post("/repos/o/r/index")
+        r = self.client.post("/repos/o/r/index?refresh=false")
         self.assertEqual(r.status_code, 413)
         self.assertIsInstance(r.json()["detail"], str)
 
@@ -86,20 +86,20 @@ class WorkloadLimitTests(harness.IsolatedTestCase):
         self.write_repo("o", "r", {"a.py": "x = 1\n"})
         size = os.path.getsize(os.path.join(self.repos_dir, "o", "r", "a.py"))
         self._patch(INDEX_MAX_TOTAL_BYTES=size)
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
         self._patch(INDEX_MAX_TOTAL_BYTES=size - 1)
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 413)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 413)
 
     def test_rejected_index_touches_nothing(self):
         self.write_repo("o", "r", {"a.py": "def f():\n    return 1\n"})
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
         pickle_path = os.path.join(self.graphs_dir, "o_r.pickle")
         manifest_path = os.path.join(self.graphs_dir, "o_r.manifest.json")
         before = {p: os.stat(p).st_mtime_ns for p in (pickle_path, manifest_path)}
         harness.FAKE_VECTOR_STORE.reset()
         self._patch(INDEX_MAX_FILES=0)
 
-        r = self.client.post("/repos/o/r/index")
+        r = self.client.post("/repos/o/r/index?refresh=false")
         self.assertEqual(r.status_code, 413)
         self.assertEqual(harness.FAKE_VECTOR_STORE.index_calls, [])
         self.assertEqual({p: os.stat(p).st_mtime_ns for p in before}, before)
@@ -123,7 +123,7 @@ class WorkloadLimitTests(harness.IsolatedTestCase):
     def test_excluded_dirs_do_not_count(self):
         self.write_repo("o", "r", {"a.py": "x = 1\n", "node_modules/pkg/b.py": "y = 2\n", ".venv/c.py": "z = 3\n"})
         self._patch(INDEX_MAX_FILES=1)
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
 
     def test_clone_is_shallow(self):
         seen = {}

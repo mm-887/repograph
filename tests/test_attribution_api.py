@@ -26,7 +26,7 @@ class QueryAmbiguityTests(harness.IsolatedTestCase):
         super().setUp()
         self.client = TestClient(main.app)
         self.write_repo("o", "r", DUP_FILES)
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
         self.graph = main.get_graph("o", "r")
 
     def query(self, name):
@@ -70,7 +70,7 @@ class QueryAmbiguityTests(harness.IsolatedTestCase):
     def test_real_duplicate_name_is_409(self):
         # two modules named "util.py" in different folders share one name_index entry
         self.write_repo("o", "dup", {"x/util.py": "def f():\n    pass\n", "y/util.py": "def g():\n    pass\n"})
-        self.assertEqual(self.client.post("/repos/o/dup/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/dup/index?refresh=false").status_code, 200)
         r = self.client.get("/repos/o/dup/query", params={"function_name": "util.py"})
         self.assertEqual(r.status_code, 409)
         self.assertIn("2 matches", r.json()["detail"])
@@ -106,7 +106,7 @@ class DebugAskDirectionTests(harness.IsolatedTestCase):
         super().setUp()
         self.client = TestClient(main.app)
         self.write_repo("o", "r", DUP_FILES)
-        self.client.post("/repos/o/r/index")
+        self.client.post("/repos/o/r/index?refresh=false")
         graph = main.get_graph("o", "r")
         self.node = graph.G.nodes[graph.name_index["helper"][0]]
         harness.FAKE_VECTOR_STORE.search_result = harness.chroma_result([self.node])
@@ -125,7 +125,7 @@ class LLMErrorApiTests(harness.IsolatedTestCase):
         super().setUp()
         self.client = TestClient(main.app, raise_server_exceptions=False)
         self.write_repo("o", "r", DUP_FILES)
-        self.client.post("/repos/o/r/index")
+        self.client.post("/repos/o/r/index?refresh=false")
         graph = main.get_graph("o", "r")
         harness.FAKE_VECTOR_STORE.search_result = harness.chroma_result([graph.G.nodes[graph.name_index["helper"][0]]])
 
@@ -165,7 +165,7 @@ class McpToolTests(harness.IsolatedTestCase):
         self.mcp = mcp_server
         client = TestClient(main.app)
         self.write_repo("o", "r", DUP_FILES)
-        client.post("/repos/o/r/index")
+        client.post("/repos/o/r/index?refresh=false")
         self.graph = main.get_graph("o", "r")
 
     def test_ambiguous_symbol_returns_candidates_with_relative_paths(self):

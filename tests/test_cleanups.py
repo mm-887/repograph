@@ -38,7 +38,7 @@ class GraphNodeTypeTests(harness.IsolatedTestCase):
     def test_graph_returns_stored_types_not_name_heuristic(self):
         client = TestClient(main.app)
         self.write_repo("o", "r", CLASSY_FILES)
-        client.post("/repos/o/r/index")
+        client.post("/repos/o/r/index?refresh=false")
         nodes = client.get("/repos/o/r/graph", params={"layout": "false"}).json()["nodes"]
         types = {n["data"]["label"]: n["data"]["type"] for n in nodes}
         self.assertEqual(types["get_class_name"], "function_definition")

@@ -1,4 +1,4 @@
-Current Milestone: M7 (M7a, M7b and M7c, Issues 13-15) verified; the planned backlog is complete, awaiting your direction (update this line when a milestone is approved or verified)
+Current Milestone: H0 (hackathon baseline repair) verified; awaiting approval for H1 (update this line when a milestone is approved or verified)
 
 Global Constraints
 
@@ -1056,3 +1056,40 @@ None expected for purely internal cleanup. Any observable changes require approv
 Data Impact
 
 No migration expected for isolated cleanup. Node classification, naming, or graph-structure changes may require re-indexing and frontend coordination.
+
+Hackathon Roadmap (Interactive Codebase Architecture & AST Explorer)
+
+Source plan: the hackathon audit plan kept in ~/.claude/plans/prepare-a-plan-for-distributed-llama.md. Decisions (2026-10-23): keep the new /index and /graph defaults; churn history is an opt-in deepen; good-first-issue ranking is offline first; python-multipart and a frontend syntax highlighter are allowed options to confirm before install; no Louvain.
+
+Milestones: H0 Baseline repair (Verified), H1 Code exploration backend: metrics, /source, /node (Planned), H2 Code exploration frontend (Planned), H3 Zip ingestion and directory tree (Planned), H4 Atlas clusters and files view (Planned), H5 Circular import detection (Planned), H6 Churn and health scoring (Planned), H7 Blast radius and onboarding pathfinder (Planned), H8 End-to-end polish (Planned).
+
+Milestone H0 - Baseline Repair
+
+Status: Verified
+
+Problem
+
+app/main.py carried uncommitted default flips: POST /repos/{owner}/{repo}/index defaulted to refresh=True and GET /repos/{owner}/{repo}/graph defaulted to layout=False. With them, 42 of 266 backend tests failed (every test that posted /index without a parameter reached refresh_checkout on a checkout with no real origin), and CLAUDE.md and this document still described the old defaults.
+
+Implementation
+
+The flips are kept as approved contract changes. Tests that exercise indexing without caring about git now post /index?refresh=false. test_refresh.py pins the new defaults. The stale docstring on index_repo_endpoint was removed. CLAUDE.md describes the new defaults.
+
+Affected files: app/main.py, CLAUDE.md, docs/backend-improvements.md, tests/test_api.py, test_api_manifest.py, test_attribution_api.py, test_cleanups.py, test_concurrency.py, test_harness.py, test_limits.py, test_request_forgery.py, test_refresh.py.
+
+Acceptance criteria: the full suite passes; the defaults are pinned by tests; the docs match the code.
+
+API contract impact (approved): a plain POST /index now fetches origin HEAD and resets the checkout (409 for a foreign origin or modified tracked files, 500 for a failed fetch or reset), and the response carries refresh: {previous, current, changed}. The frontend Re-index button sends no parameter, so it now refreshes the checkout. GET /graph without a parameter returns the spiral seed; the frontend already sends layout=false.
+
+Data impact: none applied. A re-index through the default now changes the checkout and rebuilds the graph and vectors; a checkout without an origin (future zip uploads, H3) must skip the refresh instead of answering 409.
+
+H0 Completion Evidence (nothing committed)
+
+- Baseline before changes: `venv/Scripts/python -m unittest discover -s tests` ran 266 tests with 28 failures and 14 errors.
+- After changes: the same command ran 270 tests, OK, 2 skipped (the symlink-escape tests). `venv/Scripts/python -m compileall -q app` succeeded. `cd frontend && npm test`: 123 passed, 28 skipped (unchanged).
+- New tests: test_plain_index_refreshes_by_default, test_plain_index_is_refused_for_a_foreign_origin, test_graph_layout_defaults_to_the_cheap_spiral, test_graph_layout_true_runs_spring_layout. test_default_index_and_clone_reuse_never_touch_git became test_explicit_refresh_false_and_clone_reuse_never_touch_git.
+
+Remaining limitations / follow-ups:
+
+- The frontend Re-index button shows a 409 from a refused refresh as a generic client error; it has no refresh toggle.
+- Clones are still shallow, so a refresh keeps them shallow and no history is available until H6.

@@ -66,7 +66,7 @@ class ProductionDataUntouchedTests(harness.IsolatedTestCase):
 
         client = TestClient(main.app)
         self.write_repo("o", "r", harness.SAMPLE_FILES)
-        self.assertEqual(client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(client.post("/repos/o/r/index?refresh=false").status_code, 200)
         self.assertEqual(client.get("/repos/o/r/graph", params={"layout": "false"}).status_code, 200)
         graph = registry.get_graph("o", "r")
         node = graph.G.nodes[graph.name_index["helper"][0]]

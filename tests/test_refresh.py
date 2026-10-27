@@ -147,7 +147,7 @@ class RefreshTests(harness.IsolatedTestCase):
         self.assertEqual(harness.FAKE_VECTOR_STORE.index_calls, [])
 
     def test_fetch_failure_is_500_sanitized_and_keeps_the_previous_index(self):
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
         before = self.snapshot()
         harness.FAKE_VECTOR_STORE.reset()
         self.state.fetch_error = True
@@ -186,7 +186,7 @@ class RefreshTests(harness.IsolatedTestCase):
         self.assertEqual(self.state.head, OLD)
 
     def test_index_limit_after_reset_is_413_and_rolls_back(self):
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
         before = self.snapshot()
         self.state.head = OLD
         self.state.resets.clear()
@@ -215,18 +215,30 @@ class RefreshTests(harness.IsolatedTestCase):
         self.assertFalse(sync.rollback_checkout(ref, OLD))
         self.assertTrue(sync.rollback_checkout(ref, NEW))
 
-    # --- default behavior is unchanged ---------------------------------------------------------------------------
+    # --- defaults ------------------------------------------------------------------------------------------------
 
-    def test_default_index_and_clone_reuse_never_touch_git(self):
-        with mock.patch.object(sync, "Repo", side_effect=AssertionError("git must not be used without refresh=true")):
-            plain = self.client.post("/repos/o/r/index")
+    def test_plain_index_refreshes_by_default(self):
+        plain = self.client.post("/repos/o/r/index")
+        self.assertEqual(plain.status_code, 200)
+        self.assertEqual(plain.json()["refresh"], {"previous": OLD, "current": NEW, "changed": True})
+        self.assertEqual(self.state.resets, [("--hard", NEW)])
+
+    def test_explicit_refresh_false_and_clone_reuse_never_touch_git(self):
+        with mock.patch.object(sync, "Repo", side_effect=AssertionError("git must not be used without refresh")):
             explicit_false = self.client.post("/repos/o/r/index", params={"refresh": "false"})
             reuse = self.client.post("/repos/clone", json={"repo_url": "https://github.com/o/r"})
-        for r in (plain, explicit_false, reuse):
+        for r in (explicit_false, reuse):
             self.assertEqual(r.status_code, 200)
-        self.assertNotIn("refresh", plain.json())
-        self.assertIn("commit_sha", plain.json())
+        self.assertNotIn("refresh", explicit_false.json())
+        self.assertIn("commit_sha", explicit_false.json())
         self.assertEqual(self.state.constructed, 0)
+
+    def test_plain_index_is_refused_for_a_foreign_origin(self):
+        self.state.origin = "https://github.com/evil/other.git"
+        r = self.client.post("/repos/o/r/index")
+        self.assertEqual(r.status_code, 409)
+        self.assertIsInstance(r.json()["detail"], str)
+        self.assertEqual(self.state.resets, [])
 
     def test_missing_repo_is_404_even_with_refresh(self):
         r = self.client.post("/repos/o/missing/index", params={"refresh": "true"})

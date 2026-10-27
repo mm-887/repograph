@@ -16,7 +16,7 @@ class RequestForgeryTests(harness.IsolatedTestCase):
         self.write_repo("o", "r", harness.SAMPLE_FILES)
 
     def _post_index(self, **headers):
-        return self.client.post("/repos/o/r/index", headers=headers)
+        return self.client.post("/repos/o/r/index?refresh=false", headers=headers)
 
     def test_foreign_origin_post_is_403_and_has_no_side_effect(self):
         with mock.patch.object(main, "index_repo") as index:

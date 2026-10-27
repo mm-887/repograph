@@ -46,13 +46,13 @@ class ConcurrencyTests(harness.IsolatedTestCase):
     def test_concurrent_index_second_is_409(self):
         results = {}
         with mock.patch.object(main, "index_repo", side_effect=self._blocking_process) as proc:
-            self._start("post", "/repos/o/r/index", results, "a")
+            self._start("post", "/repos/o/r/index?refresh=false", results, "a")
             self.assertTrue(self.entered.wait(timeout=10))
-            self._assert_conflict(self.client.post("/repos/o/r/index"))
+            self._assert_conflict(self.client.post("/repos/o/r/index?refresh=false"))
             self._finish()
             self.assertEqual(proc.call_count, 1)
         self.assertEqual(results["a"].status_code, 200)
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
 
     def test_concurrent_clone_second_is_409(self):
         results = {}
@@ -69,7 +69,7 @@ class ConcurrencyTests(harness.IsolatedTestCase):
         with mock.patch.object(main, "index_repo", side_effect=self._blocking_process):
             self._start("post", "/repos/clone", results, "a", json={"repo_url": URL})
             self.assertTrue(self.entered.wait(timeout=10))
-            self._assert_conflict(self.client.post("/repos/O/R/index"))
+            self._assert_conflict(self.client.post("/repos/O/R/index?refresh=false"))
             self._finish()
 
     def test_different_repos_run_concurrently(self):
@@ -82,8 +82,8 @@ class ConcurrencyTests(harness.IsolatedTestCase):
             return real_process_repo(owner, repo)
 
         with mock.patch.object(main, "index_repo", side_effect=process):
-            self._start("post", "/repos/o/r/index", results, "a")
-            self._start("post", "/repos/o/other/index", results, "b")
+            self._start("post", "/repos/o/r/index?refresh=false", results, "a")
+            self._start("post", "/repos/o/other/index?refresh=false", results, "b")
             self._finish()
         self.assertEqual(results["a"].status_code, 200)
         self.assertEqual(results["b"].status_code, 200)
@@ -91,19 +91,19 @@ class ConcurrencyTests(harness.IsolatedTestCase):
     def test_lock_released_after_index_failure(self):
         client = TestClient(main.app, raise_server_exceptions=False)
         with mock.patch.object(main, "index_repo", side_effect=RuntimeError("boom")):
-            self.assertEqual(client.post("/repos/o/r/index").status_code, 500)
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+            self.assertEqual(client.post("/repos/o/r/index?refresh=false").status_code, 500)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
 
     def test_lock_released_after_clone_failure(self):
         with mock.patch.object(main, "clone_repo", side_effect=CloneFailed("nope")):
             self.assertEqual(self.client.post("/repos/clone", json={"repo_url": URL}).status_code, 500)
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
 
     def test_reads_serve_last_graph_while_indexing(self):
-        self.assertEqual(self.client.post("/repos/o/r/index").status_code, 200)
+        self.assertEqual(self.client.post("/repos/o/r/index?refresh=false").status_code, 200)
         results = {}
         with mock.patch.object(main, "index_repo", side_effect=self._blocking_process):
-            self._start("post", "/repos/o/r/index", results, "a")
+            self._start("post", "/repos/o/r/index?refresh=false", results, "a")
             self.assertTrue(self.entered.wait(timeout=10))
             r = self.client.get("/repos/o/r/graph", params={"layout": "false"})
             self.assertEqual(r.status_code, 200)
