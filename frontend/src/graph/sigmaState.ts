@@ -96,9 +96,13 @@ export function createStateSync(sigma: RepoSigma, graph: RepoGraph) {
   const nodeRole = new Map<string, NodeRole>()
   const edgeRole = new Map<string, Role>()
 
-  function applyFilters(hiddenKinds: ReadonlySet<NodeKind>, hiddenEdgeKinds: ReadonlySet<EdgeKind>) {
+  function applyFilters(
+    hiddenKinds: ReadonlySet<NodeKind>,
+    hiddenEdgeKinds: ReadonlySet<EdgeKind>,
+    isHidden: (id: string, a: NodeAttrs) => boolean = () => false,
+  ) {
     const nextNodes = new Set<string>()
-    graph.forEachNode((id, a) => hiddenKinds.has(a.kind) && nextNodes.add(id))
+    graph.forEachNode((id, a) => (hiddenKinds.has(a.kind) || isHidden(id, a)) && nextNodes.add(id))
     const nextEdges = new Set<string>()
     graph.forEachEdge((id, a, source, target) => {
       if (hiddenEdgeKinds.has(a.kind) || nextNodes.has(source) || nextNodes.has(target)) nextEdges.add(id)

@@ -23,11 +23,11 @@ Legend: I = Implemented, P = Partial, M = Missing, U = Unverified. BE = backend,
 | # | Requirement | Status | Evidence / gap |
 |---|---|---|---|
 | F1a | Ingest public GitHub URL | I (BE+FE) | POST /repos/clone: app/github/repo_ref.py parse_repo_url, app/github/sync.py clone_repo (shallow, temp dir then rename, typed errors), repo lock, workload caps. FE cloneRepo and openRepo with drop recovery (frontend/src/api/workflow.ts). Tests: test_sync, test_repo_ref, test_api, test_concurrency, test_limits, workflow.test.ts. |
-| F1b | Ingest zip archive | M | No upload route and no zipfile use. python-multipart is not installed, so UploadFile/Form needs a new dependency. |
+| F1b | Ingest zip archive | M (skipped by decision 2026-10-28; the PS marks zip optional with "/") | No upload route and no zipfile use. python-multipart is not installed, so UploadFile/Form needs a new dependency. |
 | F1c | Parse directory tree and source files into an indexed structure | P | pipeline.iter_python_files walks with pruning but parses only *.py. Folders are not nodes and no file-tree endpoint exists. |
 | F2a | Force-directed graph of module imports | I (FE) | ForceAtlas2 in a worker (frontend/src/graph/layout.ts), sigma WebGL. Import edges are typed imports (graph/resolver.py). Tests: model.test.ts, test_resolver.py. |
-| F2b | File linkages (file-level view) | P | Module-to-module import edges exist, but the atlas always mixes functions, classes and modules. There is no aggregated files view. |
-| F2c | Architectural clusters | M | No package or directory grouping or community detection. Node colour is by kind only (frontend/src/graph/palette.ts). |
+| F2b | File linkages (file-level view) | I (FE, H4) | Modules view: one node per file, edges weighted by aggregated cross-file links (frontend/src/graph/filesView.ts). filesView.test.ts. |
+| F2c | Architectural clusters | I (FE, H4) | Folder-based packages with deterministic colours, a package legend and highlight (frontend/src/graph/clusters.ts). No community detection (declined). clusters.test.ts. |
 | F2d | Hierarchical layout or 3D | M (optional) | Only 2D force-directed. The brief says force-directed or hierarchical, so 2D force-directed satisfies it. |
 | F3a | Side-by-side code viewer with file contents | M | No endpoint returns source text. /graph omits code and /search metadata drops it (vector_store.py). Entity code is stored in the pickle (extractor.py), so a backend read path is cheap. The Inspector shows label, kind, file:line, degrees and neighbours only. |
 | F3b | Token counts | M | Nothing is counted and no tokenizer is installed. A tree-sitter leaf-token count needs no dependency. |
@@ -37,7 +37,7 @@ Legend: I = Implemented, P = Partial, M = Missing, U = Unverified. BE = backend,
 | F4b | Find files | P | Module nodes are searchable by basename, not by path or directory. |
 | F4c | Instant graph centering | I (FE) | useGraphUi.focus animates the sigma camera (SigmaGraph.tsx). useGraphUi.test.ts. |
 | F4d | Visual dependency highlighting | I (FE) | Selection neighbourhood and highlight(ids) for answers and call-chain traces (sigmaState.ts, Inspector TraceControls). trace.test.ts, useGraphUi.test.ts. |
-| F4e | Filter | I (FE) | Node-kind and edge-kind toggles (GraphLegend). No filter by path, cluster or metric yet. |
+| F4e | Filter | I (FE) | Node-kind and edge-kind toggles, package toggles and a path filter (H4). No filter by metric. |
 
 ### Victory tier
 
@@ -77,8 +77,9 @@ Legend: I = Implemented, P = Partial, M = Missing, U = Unverified. BE = backend,
 1. The /index (refresh=True) and /graph (layout=False) default flips are kept as approved contract changes (done in H0).
 2. History for churn is an opt-in deepen (for example a history parameter on /index). The default index stays shallow.
 3. Good-first-issue ranking is offline first. The GitHub issues API is a possible later milestone.
-4. Optional dependencies allowed: python-multipart (H3) and a frontend syntax highlighter (H2), each confirmed before install. No Louvain; clusters are directory-based.
+4. Optional dependencies allowed: python-multipart (no longer needed, zip ingestion skipped) and a frontend syntax highlighter (H2), each confirmed before install. No Louvain; clusters are directory-based.
 5. Source code written for this work carries no inline comments, explanatory comments or docstrings.
+6. Zip ingestion (F1b) is skipped (2026-10-28). H3 keeps only the directory tree. The optional edge `kinds` field on /graph is not added; the files view aggregates all edge types.
 
 ## Roadmap
 
@@ -101,23 +102,29 @@ See docs/backend-improvements.md.
 - Optional lazily loaded syntax highlighter (confirm package before installing; add to optimizeDeps.include). Plain pre is the fallback.
 - Search by file path. zod fields optional; new fixture captured from the real backend.
 
-### H3: Zip ingestion and directory tree
-- POST /repos/upload (multipart, or a raw application/zip body as fallback) with byte cap, safe extraction (reject absolute paths, .., symlinks, zip-bomb ratios, file-count overflow), publish via temp then rename under the repo lock, then index. Uploaded repos have no origin, so /index must skip the refresh for them and record source upload in the manifest.
-- GET /repos/{o}/{r}/tree returns the directory tree of indexed files with per-file metric rollups. FE upload control and collapsible file tree that focuses the module node.
+### H3: Directory tree (zip ingestion skipped) (Verified, automated checks only)
+See docs/backend-improvements.md.
+- Zip upload (POST /repos/upload, safe extraction, python-multipart) is dropped by decision; the manifest source field and the no-origin refresh skip are not needed.
+- GET /repos/{o}/{r}/tree returns the directory tree of indexed files with per-file metrics and per-folder rollups, built from the stored graph (no re-index beyond the schema 3 one already pending).
+- FE collapsible file tree: clicking a file focuses its module node and opens the Code tab; clicking a folder highlights its files on the graph; complexity badge per file. Details and acceptance criteria in docs/backend-improvements.md.
 
-### H4: Atlas clusters and files view
-- Directory/package clusters with a colour-by-package mode, and a files view aggregating to module nodes with weighted import edges (derived in the frontend from the built graph).
+### H4: Atlas clusters and files view (Verified)
+See docs/backend-improvements.md.
+- Frontend only, no backend change and no schema bump. Everything derives from the built graph (NodeAttrs.file).
+- Colour by package: nodes take a colour from their folder (depth-limited, long tail grouped as "other", root files as "(root)", externals as "external"), with a legend that highlights a folder's files.
+- Files view: one node per module, weighted edges aggregating every cross-file edge type (calls, inherits, defines, imports); the optional edge `kinds` field is not added.
+- Selecting a module in either view opens the existing Inspector Code tab. Details and acceptance criteria in docs/backend-improvements.md.
 
-### H5: Circular import detection
+### H5: Circular import detection (Deferred: future work, decided 2026-10-28)
 - app/graph/analysis.py builds a module-level import digraph (entity targets mapped to their module, kinds containing imports). Strongly connected components with more than one module are the cycles, each with one representative path.
 - GET /repos/{o}/{r}/cycles and an MCP tool; FE Cycles panel that highlights a cycle. Tests: 2-cycle, 3-cycle, __init__ re-export, acyclic.
 
-### H6: Churn and health scoring
+### H6: Churn and health scoring (Deferred: future work)
 - Opt-in history deepen under the repo lock. app/github/history.py reads git log --numstat into per-file commits, lines added and deleted, authors and last change. Never deletes data.
 - analysis.health: complexity x churn hotspot, fan-in and fan-out, LOC, god-file detection by percentile, documented weighted repo score.
 - GET /repos/{o}/{r}/health; FE colour-by-risk mode using attribute bindings (no sigma reducers) and a hotspot table. Tests use fake git log fixtures.
 
-### H7: Blast radius and onboarding pathfinder
+### H7: Blast radius and onboarding pathfinder (Deferred: future work)
 - analysis.blast_radius: transitive reverse closure over calls, inherits and module imports grouped by file, with counts and a score. GET /repos/{o}/{r}/impact?target= (find_symbols, 409 on ambiguity like /query).
 - Onboarding ranking of good first files (low complexity, low blast radius, moderate churn, not tests) with a reading order (entry points, core hubs, leaves). GET /repos/{o}/{r}/onboarding. Offline first; GitHub issues are a later option.
 - FE Onboarding panel and a Blast radius button next to Trace.

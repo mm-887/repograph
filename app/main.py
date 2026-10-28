@@ -16,6 +16,7 @@ from app.parser.pipeline import IndexLimitExceeded, index_repo
 from app.graph import manifest
 from app.graph.vector_store import search
 from app.graph.store import ambiguity_detail, display_path, node_detail
+from app.graph.tree import build_tree
 from app.github.source_files import SourceNotFound, SourceNotText, SourcePathError, read_source
 from app.llm.interface import LLMError, LLMQuotaExceeded
 from app.rag.engine import answer_question
@@ -173,6 +174,15 @@ def node_endpoint(owner: str, repo_name: str, node_id: str = QueryParam(alias="i
     if len(matches) > 1:
         raise HTTPException(status_code=409, detail=ambiguity_detail(graph, node_id, matches, owner, repo_name))
     return node_detail(graph, matches[0], owner, repo_name)
+
+
+@app.get("/repos/{owner}/{repo_name}/tree")
+def tree_endpoint(owner: str, repo_name: str):
+    validate_repo_id(owner, repo_name)
+    graph = get_graph(owner, repo_name)
+    if not graph:
+        raise HTTPException(status_code=404, detail="Repo not found")
+    return build_tree(graph, owner, repo_name)
 
 
 @app.post("/repos/{owner}/{repo_name}/index")

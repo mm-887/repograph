@@ -1,4 +1,4 @@
-Current Milestone: H2 (code exploration, frontend) verified; awaiting approval for H3 (update this line when a milestone is approved or verified)
+Current Milestone: H4 (clusters and files view) verified by automated and browser checks; H5-H7 are deferred as future work by decision (2026-10-28); next is H8 polish, awaiting your signal (update this line when a milestone is approved or verified)
 
 Global Constraints
 
@@ -1061,7 +1061,7 @@ Hackathon Roadmap (Interactive Codebase Architecture & AST Explorer)
 
 Source plan: docs/hackathon-roadmap.md (requirement audit, design principles and the full H0-H8 roadmap). Decisions (2026-10-23): keep the new /index and /graph defaults; churn history is an opt-in deepen; good-first-issue ranking is offline first; python-multipart and a frontend syntax highlighter are allowed options to confirm before install; no Louvain.
 
-Milestones: H0 Baseline repair (Verified), H1 Code exploration backend: metrics, /source, /node (Verified), H2 Code exploration frontend: Code tab, metrics, path search (Verified), H3 Zip ingestion and directory tree (Planned), H4 Atlas clusters and files view (Planned), H5 Circular import detection (Planned), H6 Churn and health scoring (Planned), H7 Blast radius and onboarding pathfinder (Planned), H8 End-to-end polish (Planned).
+Milestones: H0 Baseline repair (Verified), H1 Code exploration backend: metrics, /source, /node (Verified), H2 Code exploration frontend: Code tab, metrics, path search (Verified), H3 Directory tree, zip ingestion skipped (Verified, automated checks only), H4 Atlas clusters and files view (Verified 2026-10-28), H5 Circular import detection (Deferred, future work), H6 Churn and health scoring (Deferred, future work), H7 Blast radius and onboarding pathfinder (Deferred, future work), H8 End-to-end polish (Planned, next).
 
 Milestone H0 - Baseline Repair
 
@@ -1214,3 +1214,137 @@ H2 Completion Evidence (nothing staged or committed)
 - Not done, needs your decision: (1) no syntax highlighter was installed (confirmation required); the code view is plain text and the roadmap's plain-`pre` fallback applies, so `optimizeDeps.include` is unchanged. (2) The three fixtures were written by hand from the documented H1 shapes, not captured from the backend, because capturing needs a repository re-indexed with schema 3 (needs your approval). `schemas.test.ts` says so; replace them after a re-index. (3) Component tests use `renderToStaticMarkup` (no testing library is installed), so scrolling and tab clicks are not exercised by tests, and nothing was checked in a browser.
 
 Status: Verified (automated checks only; manual browser check pending a re-indexed repository).
+
+Milestone H3 - Directory Tree (zip ingestion skipped)
+
+Status: Verified (automated checks only; manual browser check pending a re-indexed repository)
+
+Decision (2026-10-28): zip ingestion (F1b) is skipped because the PS lists it as optional ("URL / zip"). No POST /repos/upload, no zipfile extraction, no python-multipart, no manifest source field and no no-origin refresh handling. Only the directory tree remains from the original H3.
+
+Scope: Pass tier F1c (parse directory tree into an indexed structure) and a second navigation path into the code viewer (F3a).
+
+Problem
+
+No folder structure exists anywhere: the app only has the graph, and folders are not nodes. There is no endpoint that lists indexed files, so the frontend cannot show a file explorer and cannot group files by folder from the server's point of view.
+
+Implementation
+
+- Backend: GET /repos/{owner}/{repo}/tree. Validates the repo id like every route, loads the graph with get_graph (404 "Repo not found" if not cloned/indexed) and builds a nested tree from the module entities of the stored graph (file paths via display_path, so repo-relative and `/`-separated). Files: `{name, path, type: "file", node_id, metrics}`; folders: `{name, path, type: "dir", children, rollup}` with rollup `{files, loc, tokens, total_complexity, max_complexity}` summed over descendants. Children sorted folders first, then by name. Only indexed Python files are listed (not every file in the checkout); skipped files from the manifest are not included. Pure helper in app/graph/store.py or a new app/graph/tree.py; read route, no repo lock.
+- Graphs indexed before schema 3 have no metrics: files carry `metrics: null` and rollups are 0 or omitted; the response still works.
+- Frontend: zod schema for /tree (all new fields optional), getTree endpoint and useTree hook, a collapsible FileTree component. Clicking a file calls useGraphUi.focus on its module node and opens the Inspector Code tab. Clicking a folder highlights its files through useGraphUi.highlight (no sigma reducers). A complexity badge per file. Tree is a left panel on lg and a tab/sheet below lg, following the existing responsive pattern.
+- CLAUDE.md gets a short note once verified.
+
+Affected files (to verify before implementation): app/main.py, app/graph/store.py (or new app/graph/tree.py), tests/test_tree_api.py (new), frontend/src/api/{schemas,endpoints,hooks,index}.ts, src/api/__fixtures__/tree.json, new components/graph/FileTree.tsx and its test, src/store/useGraphUi.ts, the layout components that host the graph panels.
+
+Acceptance criteria
+
+- /tree returns the nested structure for an indexed repo with correct per-folder rollups; 404 for an unindexed repo; 400 for an invalid repo id.
+- Paths are repo-relative with `/`; no absolute server paths leak.
+- A graph without metrics still returns a tree (null metrics).
+- Clicking a file focuses its module node and opens the Code tab; clicking a folder highlights its files; the tree works on desktop and below lg.
+- No existing endpoint, status code or field changes; existing tests keep passing.
+
+Tests
+
+- tests/test_tree_api.py: nested structure, ordering, rollup arithmetic, root-level files, no-metrics graph, 404, invalid repo id, no absolute paths.
+- Frontend: schema test against a fixture, FileTree component tests (render, expand/collapse state, badges), and the existing suites. Commands: `venv/Scripts/python -m unittest discover -s tests -v`, `python -m compileall app`, `cd frontend && npm test && npm run lint && npm run build`.
+
+API contract impact
+
+One new GET endpoint. No change to existing endpoints.
+
+Data impact
+
+None. It reads the existing pickle. Metrics in the tree need a schema 3 index (already pending from H1); nothing is re-indexed without your approval.
+
+H3 Completion Evidence (nothing staged or committed)
+
+- Commands: `venv/Scripts/python -m unittest discover -s tests` ran 333 tests: OK, 5 skipped (the same symlink skips as before; was 323, so 10 new). `venv/Scripts/python -m compileall -q app` succeeded. From frontend/: `npm test` 164 passed, 28 skipped (148 passed after H2); `npm run lint` no errors; `npm run build` succeeded. No live test, clone, re-index or `/ask` was run, and the real `data/` was not touched.
+- New: app/graph/tree.py (`build_tree`), tests/test_tree_api.py (10), frontend/src/graph/fileTree.ts, frontend/src/components/graph/FileTree.tsx, FileTree.test.tsx (helpers, rows, badge and store actions; schema cases are in schemas.test.ts), fixture api/__fixtures__/tree.json. Changed: app/main.py (`GET /repos/{owner}/{repo}/tree`), frontend api/{schemas,endpoints,hooks,index}.ts, api/schemas.test.ts, store/useGraphUi.ts, components/graph/{Inspector,SigmaGraph}.tsx.
+- `GET /repos/{owner}/{repo}/tree`: validates the repo id (400 string detail), loads the stored graph (404 `Repo not found` when none), no repo lock, no re-index. Returns the root folder `{name: repo, path: "", type: "dir", rollup, children}`. Files are `{name, path, type: "file", node_id, metrics}` (one per module entity with a file, `metrics` null for graphs indexed before schema 3); folders are `{name, path, type: "dir", rollup, children}` with rollup `{files, loc, tokens, total_complexity, max_complexity}` summed over descendants (max_complexity is the maximum; all 0 when there are no metrics). Children are sorted folders first, then by name case-insensitively. Paths are repo-relative with `/` (through `display_path`). Only indexed Python files appear; skipped files from the manifest are not listed.
+- `node_id` is the graph's own node id, which still contains the absolute server path (the known H1 limitation); the frontend needs it to find the node on the graph. `path` and `name` never contain the server path (tested).
+- Frontend: a "Files" button in the graph top bar opens a collapsible tree (loaded lazily through `useTree` the first time it opens). A file row shows a complexity badge (the file's max complexity; amber from 10, red from 20) and calls `openFile`, which selects the module, flies the camera to it, un-hides the module kind if filtered and switches the Inspector to the Code tab. A folder row has a chevron (expand/collapse) and a name button that highlights every file of the folder that exists in the graph (`highlight`, banner "Files in dir/"). Files whose node is not in the graph are disabled. The Inspector tab moved from local state to `useGraphUi.inspectorTab` (reset to Relationships by select, focus and highlight, set to Code by `openFile`), so behaviour for existing selections is unchanged.
+- Sigma: no reducers or `when:` styles were added; the tree drives the canvas only through `openFile` and `highlight`.
+- API contract: one new GET endpoint; no existing endpoint, status code or field changed. Zod fields are optional.
+- Not done, needs your decision: (1) `tree.json` was written by hand to the documented shape, not captured from the backend (capturing needs a repository re-indexed with schema 3, which needs your approval); `schemas.test.ts` says so. (2) Component tests use `renderToStaticMarkup`, so clicks, the open/close of the panel, camera movement and the Code tab switch in a real browser were not exercised, and nothing was checked in a browser. (3) Expanded folders reset when the panel is remounted (a repo switch); the panel does not auto-expand to the selected file. (4) The panel is a dropdown over the graph at every width rather than a separate side panel; the roadmap sketch said left panel on lg, which can be revisited. (5) CLAUDE.md got a short note about the endpoint and the Files panel.
+
+Status: Verified (automated checks only; manual browser check pending a re-indexed repository).
+
+Milestone H4 - Atlas Clusters and Files View
+
+Status: Verified (2026-10-28). Frontend only; no backend change, no schema bump, no re-index.
+
+Scope: Pass tier F2b (file linkages) and F2c (architectural clusters), plus F4e (filter by path/cluster). Frontend only.
+
+Problem
+
+The atlas is one undifferentiated graph of functions, classes and modules coloured by kind only. There is no grouping by package and no aggregated file-level view, so architecture is hard to read.
+
+Audit findings (read-only, 2026-10-28)
+
+- Every node already has a repo-relative path: NodeAttrs.file is set in buildGraph (frontend/src/graph/model.ts) from /graph `data.file` or parsed from the node id; externals have file ''. The package of a node is the folder part of file.
+- Colour is a node attribute (NodeAttrs.color, from KIND_COLOR in palette.ts), so colour-by-package fits the "attribute bindings only, no reducers" rule.
+- /graph edges carry only the top-priority `type`, not `kinds` (resolver.py keeps `kinds`; main.py sends `type`). Decision: not adding `kinds`; the files view aggregates all edge types.
+- SigmaGraph mounts one graph, runs ForceAtlas2 in a worker and uses sigmaState.ts for state sync; a second (files) graph needs a mode switch.
+
+Implementation
+
+- Package grouping (graph/clusters.ts, new): derive a cluster key per node from the folder of file at a configurable depth (default top two path segments); root files "(root)"; externals "external"; the long tail beyond N clusters grouped into "other". Deterministic colour per cluster from a categorical palette in palette.ts.
+- Colour-by-package mode: a toggle (legend/toolbar) that writes node `color` attributes (and restores KIND_COLOR when off) without rebuilding the graph or relaying out; a legend of clusters with counts; clicking a legend entry highlights that cluster's nodes through useGraphUi.highlight.
+- Files view (graph/filesView.ts, new): builds a second graphology graph from the built graph, one node per module (merged by file), edge weights = number of underlying cross-file edges of any type, size from degree or total complexity, colour by package. Intra-file edges ignored; externals folded into one node per external module or hidden by a filter. SigmaGraph switches between the full and files graph (mount/swap decided at implementation; declarative styles only, no nodeReducer/edgeReducer/when: functions).
+- Code viewer in clusters: selecting a module node in either view opens the existing Inspector Code tab (/source, /node by module entity id). Folder clusters have no code of their own; clicking a cluster highlights its files so one can be picked. Call-chain trace stays on the full graph (disabled or mapped back to the full graph in files view; decide at implementation after checking Inspector props, which were not read in the audit).
+- Filter by path/cluster (F4e): a text filter and cluster toggles feeding setNodesState.
+
+Affected files (to verify before implementation): frontend/src/graph/{model,palette,sigmaState,built,layout}.ts, new graph/clusters.ts and graph/filesView.ts with tests, components/graph/{SigmaGraph,Inspector,GraphOverlays}.tsx, the legend component, src/store/useGraphUi.ts and a store for view mode. No backend files.
+
+Acceptance criteria
+
+- Colour by package: toggling on recolours nodes by folder with a legend; toggling off restores kind colours; no relayout and no graph rebuild.
+- Root files, externals and the long tail get stable groups; colours are deterministic across reloads.
+- Files view shows one node per module with weighted edges equal to the count of aggregated cross-file edges (tested on a fixture); intra-file edges are excluded.
+- Selecting a module in either view opens the Code tab for that file; clicking a cluster highlights its files.
+- Sigma styles stay declarative (no reducers); performance on a large graph (30k nodes) is not worse than today's ~120 fps pan/zoom target; desktop and below lg both work.
+- No backend change, no schema bump, existing frontend tests keep passing.
+
+Tests
+
+- clusters.test.ts: key derivation (depth, root, external, other, Windows paths), colour determinism.
+- filesView.test.ts: aggregation weights, intra-file exclusion, external handling, merged module aliases.
+- Component or store tests for the toggle and highlight where feasible (renderToStaticMarkup limits apply).
+- Commands: `cd frontend && npm test && npm run lint && npm run build`. No live tests unless requested.
+
+API contract impact
+
+None.
+
+Data impact
+
+None. No re-index needed. The optional edge `kinds` field was explicitly declined (2026-10-28).
+
+Evidence (2026-10-28, verified)
+
+Implementation
+
+- frontend/src/graph/clusters.ts (new): clusterKey (folder of the repo-relative file, first `depth` segments, `(root)`, `external`), computeClusters (ranked by size then name, top 12 coloured from CLUSTER_PALETTE, long tail folded into `other`, externals separate), getClusters (cached per graph and depth), applyNodeColors (one updateEachNodeAttributes batch with a `color` hint; no relayout, no rebuild), pathMatcher.
+- frontend/src/graph/filesView.ts (new): buildFilesGraph keeps one node per module (module ids reused, so /source, /node, the file tree and search keep working) plus externals; every full-graph edge whose endpoints map to different files adds 1 to that file pair's `weight`; intra-file edges are dropped; the pair's kind is its strongest underlying kind. Files are seeded at the centroid of their symbols and sized by symbol count. describeFileNeighbors gives "Depends on" / "Used by" ordered by weight. getFilesGraph caches per full graph.
+- graph/model.ts: EdgeAttrs gains optional `weight`. graph/sigmaState.ts: applyFilters takes an optional per-node predicate (cluster and path filters); still declarative styles only.
+- store/useGraphUi.ts: viewMode (symbols | files), colorMode (kind | package), clusterDepth (default 2), hiddenClusters, pathFilter. Entering the files view switches to package colours, maps the selection to its file and drops symbol highlights. focus/highlight with function, class or unknown kinds return to the symbols view (answers, traces and search always land on a graph that has the node); module focus, openFile and folder highlights stay in the files view. Switching back to kind colours clears package filters, whose controls it hides.
+- components/graph/SigmaGraph.tsx: one sigma per view. The symbols canvas stays mounted while hidden; the modules canvas mounts on first use and also stays. A hidden view queues colour, filter and focus work and applies it when shown, and its layout is stopped. Filters never hide the selected or highlighted nodes. When a layout ends the camera flies to the selection or frames the highlight instead of resetting. The UI reset moved into a first sibling (ResetUi) so it runs before the canvases mount.
+- components/graph/GraphOverlays.tsx: ViewControls (Symbols | Modules, Kind | Package; the view toggle is labelled Modules because the H3 tree button is already "Files"), PackageLegend (depth 1-3, debounced path filter, per-package hide toggle, click a package to highlight its nodes). The legend is bounded below the toolbar and scrolls internally.
+- components/graph/Inspector.tsx: files view lists Depends on / Used by and hides call-chain tracing (it stays on the symbols graph).
+
+Automated checks
+
+- `npm test`: 15 files, 190 passed, 28 skipped (live). New: src/graph/clusters.test.ts (key derivation incl. depth, root, external, Windows separators; ranking; `other` fold; determinism across rebuilds of the captured fixture; cache; recolour and restore without moving nodes; path matcher), src/graph/filesView.test.ts (one node per module, aggregated weights, intra-file exclusion, strongest kind, centroid seeding, neighbours by weight, and on the captured fixture: the sum of weights equals the number of cross-file edges), useGraphUi.test.ts (view switching, symbol-only focus returns, cluster and path state).
+- `npm run lint`: clean. `npm run build`: tsc and vite build succeed.
+
+Browser checks (headless Chrome over CDP, real GPU, dev server on :5174, backend on :8000)
+
+- pallets/flask scenario, 13/13: package legend lists clusters; clicking one highlights it (banner "Highlighting 1099 symbols: package tests"); toggling hides it; depth 1 regroups; the Modules view swaps legend counts (Module 83, Function 0); searching app.py keeps the Modules view and the inspector shows Depends on (33) / Used by (36) with no trace controls; the Code tab works from the Modules view; searching url_for returns to Symbols; switching back to Modules maps url_for to helpers.py; no console errors.
+- django/django (47,122 nodes, 116,479 edges): pan/zoom 145 fps with kind colours, 144 fps with package colours, 107 fps path-filtered, 145 fps in the Modules view (2,933 modules). Package recolour 180 ms. Modules first open 539 ms, again 51 ms; back to Symbols ~200 ms (it was 16.8 s before the canvases were kept mounted). Path filter applies once after typing (~400 ms).
+- 390 px phone width: no horizontal scroll; the legend sits under the wrapped toolbar (a first build let it slide under the toolbar; fixed).
+
+Known limits
+
+- Clusters are folders, not communities (Louvain declined). The files view has no per-kind breakdown per edge (edge `kinds` on /graph was declined); the colour shows the strongest kind and the weight counts all kinds.
+- Graphs indexed before schema 3 show no metrics in the Code tab (unchanged from H2).

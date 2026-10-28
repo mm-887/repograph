@@ -1,0 +1,37 @@
+{
+  "name": "repo",
+  "path": "",
+  "type": "dir",
+  "rollup": { "files": 3, "loc": 14, "tokens": 60, "total_complexity": 9, "max_complexity": 6 },
+  "children": [
+    {
+      "name": "pkg",
+      "path": "pkg",
+      "type": "dir",
+      "rollup": { "files": 2, "loc": 10, "tokens": 44, "total_complexity": 8, "max_complexity": 6 },
+      "children": [
+        {
+          "name": "api.py",
+          "path": "pkg/api.py",
+          "type": "file",
+          "node_id": "/srv/repositories/o/r/pkg/api.py:/srv/repositories/o/r/pkg/api.py:0",
+          "metrics": { "complexity": 1, "tokens": 30, "loc": 7, "total_complexity": 7, "max_complexity": 6, "imports": 2 }
+        },
+        {
+          "name": "util.py",
+          "path": "pkg/util.py",
+          "type": "file",
+          "node_id": "/srv/repositories/o/r/pkg/util.py:/srv/repositories/o/r/pkg/util.py:0",
+          "metrics": { "complexity": 1, "tokens": 14, "loc": 3, "total_complexity": 1, "max_complexity": 1, "imports": 0 }
+        }
+      ]
+    },
+    {
+      "name": "main.py",
+      "path": "main.py",
+      "type": "file",
+      "node_id": "/srv/repositories/o/r/main.py:/srv/repositories/o/r/main.py:0",
+      "metrics": null
+    }
+  ]
+}

@@ -38,6 +38,23 @@ export const EDGE_COLOR: Record<EdgeKind, string> = {
   other: '#3f3f46',
 }
 
+export const CLUSTER_PALETTE = [
+  '#2dd4bf',
+  '#818cf8',
+  '#f59e0b',
+  '#f472b6',
+  '#34d399',
+  '#60a5fa',
+  '#fb7185',
+  '#a3e635',
+  '#c084fc',
+  '#facc15',
+  '#22d3ee',
+  '#fb923c',
+]
+export const OTHER_CLUSTER_COLOR = '#71717a'
+export const EXTERNAL_CLUSTER_COLOR = '#52525b'
+
 /** Colours of a selected node's edges: what it points at vs. what points at it. */
 export const OUTGOING_COLOR = '#2dd4bf'
 export const INCOMING_COLOR = '#f59e0b'

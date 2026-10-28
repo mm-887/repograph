@@ -9,9 +9,11 @@ import {
   searchResponseSchema,
   sourceResponseSchema,
   symbolResponseSchema,
+  treeNodeSchema,
 } from './schemas'
 import nodeFixture from './__fixtures__/node.json'
 import nodeModuleFixture from './__fixtures__/node_module.json'
+import treeFixture from './__fixtures__/tree.json'
 import sourceFixture from './__fixtures__/source.json'
 import ask from './__fixtures__/ask.json'
 import askNoContext from './__fixtures__/ask_no_context.json'
@@ -86,5 +88,23 @@ describe('response schemas reject drifted responses', () => {
   it('ask source with an unknown hydration mode', () => {
     const bad = { answer: 'x', sources: [{ symbol: 's', file: 'f', lines: '1-2', hydrated: 'weird' }] }
     expect(askResponseSchema.safeParse(bad).success).toBe(false)
+  })
+})
+
+// tree.json is written by hand to the documented H3 shape; replace it with a captured response after a re-index.
+describe('tree schema', () => {
+  it('accepts the nested fixture', () => {
+    expect(treeNodeSchema.safeParse(treeFixture).success).toBe(true)
+  })
+
+  it('accepts a bare file, a folder without a rollup and a file with null metrics', () => {
+    expect(treeNodeSchema.safeParse({ name: 'a.py', path: 'a.py', type: 'file' }).success).toBe(true)
+    expect(treeNodeSchema.safeParse({ name: 'd', path: 'd', type: 'dir', children: [] }).success).toBe(true)
+    expect(treeNodeSchema.safeParse({ name: 'a.py', path: 'a.py', type: 'file', node_id: 'x', metrics: null }).success).toBe(true)
+  })
+
+  it('rejects an unknown node type and a missing path', () => {
+    expect(treeNodeSchema.safeParse({ name: 'a', path: 'a', type: 'link' }).success).toBe(false)
+    expect(treeNodeSchema.safeParse({ name: 'a', type: 'file' }).success).toBe(false)
   })
 })

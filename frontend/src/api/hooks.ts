@@ -9,6 +9,7 @@ import {
   getRepoStatus,
   getSource,
   getSymbolNeighbors,
+  getTree,
   indexRepo,
   searchSymbols,
 } from './endpoints'
@@ -22,6 +23,7 @@ export const queryKeys = {
   search: (owner: string, repo: string, query: string) => ['repo', owner, repo, 'search', query] as const,
   source: (owner: string, repo: string, path: string) => ['repo', owner, repo, 'source', path] as const,
   node: (owner: string, repo: string, id: string) => ['repo', owner, repo, 'node', id] as const,
+  tree: (owner: string, repo: string) => ['repo', owner, repo, 'tree'] as const,
 }
 
 export const useSource = (owner?: string, repo?: string, path?: string) =>
@@ -29,6 +31,15 @@ export const useSource = (owner?: string, repo?: string, path?: string) =>
     queryKey: queryKeys.source(owner ?? '', repo ?? '', path ?? ''),
     queryFn: ({ signal }) => getSource(owner!, repo!, path!, signal),
     enabled: !!owner && !!repo && !!path,
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+
+export const useTree = (owner?: string, repo?: string, enabled = true) =>
+  useQuery({
+    queryKey: queryKeys.tree(owner ?? '', repo ?? ''),
+    queryFn: ({ signal }) => getTree(owner!, repo!, signal),
+    enabled: enabled && !!owner && !!repo,
     staleTime: 5 * 60_000,
     retry: false,
   })

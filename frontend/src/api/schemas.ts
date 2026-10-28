@@ -153,6 +153,38 @@ export const nodeDetailSchema = z.object({
   callees: z.array(symbolRefSchema).optional(),
 })
 
+const treeRollupSchema = z.object({
+  files: z.number().optional(),
+  loc: z.number().optional(),
+  tokens: z.number().optional(),
+  total_complexity: z.number().optional(),
+  max_complexity: z.number().optional(),
+})
+
+export type TreeRollup = z.infer<typeof treeRollupSchema>
+
+export interface TreeNode {
+  name: string
+  path: string
+  type: 'file' | 'dir'
+  node_id?: string | null
+  metrics?: z.infer<typeof nodeMetricsSchema> | null
+  rollup?: TreeRollup | null
+  children?: TreeNode[]
+}
+
+export const treeNodeSchema: z.ZodType<TreeNode> = z.lazy(() =>
+  z.object({
+    name: z.string(),
+    path: z.string(),
+    type: z.enum(['file', 'dir']),
+    node_id: z.string().nullish(),
+    metrics: nodeMetricsSchema.nullish(),
+    rollup: treeRollupSchema.nullish(),
+    children: z.array(treeNodeSchema).optional(),
+  }),
+)
+
 export type NodeMetrics = z.infer<typeof nodeMetricsSchema>
 export type SourceResponse = z.infer<typeof sourceResponseSchema>
 export type NodeDetail = z.infer<typeof nodeDetailSchema>

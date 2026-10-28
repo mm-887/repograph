@@ -18,6 +18,7 @@ import {
   searchResponseSchema,
   sourceResponseSchema,
   symbolResponseSchema,
+  treeNodeSchema,
   type CloneResponse,
   type GraphResponse,
   type HealthResponse,
@@ -25,6 +26,7 @@ import {
   type NodeDetail,
   type SourceResponse,
   type SymbolResponse,
+  type TreeNode,
 } from './schemas'
 
 const repoPath = (owner: string, repo: string) =>
@@ -90,6 +92,9 @@ export const getSource = (owner: string, repo: string, path: string, signal?: Ab
 
 export const getNodeDetail = (owner: string, repo: string, id: string, signal?: AbortSignal): Promise<NodeDetail> =>
   apiRequest(`${repoPath(owner, repo)}/node`, nodeDetailSchema, { params: { id }, signal })
+
+export const getTree = (owner: string, repo: string, signal?: AbortSignal): Promise<TreeNode> =>
+  apiRequest(`${repoPath(owner, repo)}/tree`, treeNodeSchema, { signal })
 
 /** Semantic search. The backend 404s for "no results" and for "no such collection"; both mean []. */
 export async function searchSymbols(
