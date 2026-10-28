@@ -1,0 +1,7 @@
+{
+  "path": "pkg/api.py",
+  "language": "python",
+  "content": "import os\nfrom pkg import util\n\n\ndef run(x):\n    if x:\n        return util.go(x)\n    return os.getcwd()\n",
+  "lines": 8,
+  "truncated": false
+}

@@ -123,7 +123,7 @@ const SigmaGraph = ({ data, owner, repo }: { data: GraphResponse; owner: string;
       </GraphTopBar>
       <HighlightBanner />
       <GraphLegend stats={built.stats} />
-      <Inspector graph={built.graph} />
+      <Inspector graph={built.graph} owner={owner} repo={repo} />
     </div>
   )
 }

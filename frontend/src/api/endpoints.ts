@@ -14,12 +14,16 @@ import {
   graphResponseSchema,
   healthSchema,
   indexResponseSchema,
+  nodeDetailSchema,
   searchResponseSchema,
+  sourceResponseSchema,
   symbolResponseSchema,
   type CloneResponse,
   type GraphResponse,
   type HealthResponse,
   type IndexResponse,
+  type NodeDetail,
+  type SourceResponse,
   type SymbolResponse,
 } from './schemas'
 
@@ -80,6 +84,12 @@ export const getSymbolNeighbors = (
     params: { function_name: functionName },
     signal,
   })
+
+export const getSource = (owner: string, repo: string, path: string, signal?: AbortSignal): Promise<SourceResponse> =>
+  apiRequest(`${repoPath(owner, repo)}/source`, sourceResponseSchema, { params: { path }, signal })
+
+export const getNodeDetail = (owner: string, repo: string, id: string, signal?: AbortSignal): Promise<NodeDetail> =>
+  apiRequest(`${repoPath(owner, repo)}/node`, nodeDetailSchema, { params: { id }, signal })
 
 /** Semantic search. The backend 404s for "no results" and for "no such collection"; both mean []. */
 export async function searchSymbols(

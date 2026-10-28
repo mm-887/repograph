@@ -203,6 +203,55 @@ describe('createSearch', () => {
     expect(search('   ')).toEqual([])
     expect(search('s', 2)).toHaveLength(2)
   })
+
+  describe('file paths', () => {
+    const routes = `${R}pkg\\api\\routes.py`
+    const models = `${R}pkg\\db\\models.py`
+    const pathData: GraphResponse = {
+      nodes: [
+        node(`${routes}:${routes}:0`, routes, 'module'),
+        node(`${models}:${models}:0`, models, 'module'),
+        node(`${routes}:handler:3`, 'handler', 'function_definition'),
+        node('ext', 'api', 'external_module'),
+      ],
+      edges: [],
+    }
+    const s = createSearch(buildGraph(pathData, 'o', 'r').graph)
+
+    it('finds module nodes by directory and by full path', () => {
+      expect(s('pkg/api')).toEqual([`${routes}:${routes}:0`])
+      expect(s('pkg/db/models.py')).toEqual([`${models}:${models}:0`])
+      expect(s('pkg/')).toHaveLength(2)
+    })
+
+    it('does not match symbols by the path of their file', () => {
+      expect(s('pkg/api')).not.toContain(`${routes}:handler:3`)
+    })
+
+    it('ranks a label match above a path-only match', () => {
+      expect(s('api')).toEqual(['ext', `${routes}:${routes}:0`])
+    })
+
+    it('returns nothing for an unknown path', () => {
+      expect(s('nope/missing')).toEqual([])
+    })
+  })
+})
+
+describe('buildGraph metrics', () => {
+  it('keeps end_line and metrics when present and null when absent', () => {
+    const f = `${R}a.py`
+    const data: GraphResponse = {
+      nodes: [
+        { ...node(`${f}:run:3`, 'run', 'function_definition'), data: { label: 'run', type: 'function_definition', end_line: 9, metrics: { complexity: 2, tokens: 14, loc: 6 } } },
+        node(`${f}:old:20`, 'old', 'function_definition'),
+      ],
+      edges: [],
+    }
+    const { graph } = buildGraph(data, 'o', 'r')
+    expect(graph.getNodeAttributes(`${f}:run:3`)).toMatchObject({ endLine: 9, metrics: { complexity: 2, tokens: 14, loc: 6 } })
+    expect(graph.getNodeAttributes(`${f}:old:20`)).toMatchObject({ endLine: null, metrics: null })
+  })
 })
 
 describe('createSymbolIndex', () => {

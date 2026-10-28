@@ -2,11 +2,17 @@ import { describe, expect, it } from 'vitest'
 import {
   askResponseSchema,
   debugResponseSchema,
+  graphNodeSchema,
   graphResponseSchema,
   healthSchema,
+  nodeDetailSchema,
   searchResponseSchema,
+  sourceResponseSchema,
   symbolResponseSchema,
 } from './schemas'
+import nodeFixture from './__fixtures__/node.json'
+import nodeModuleFixture from './__fixtures__/node_module.json'
+import sourceFixture from './__fixtures__/source.json'
 import ask from './__fixtures__/ask.json'
 import askNoContext from './__fixtures__/ask_no_context.json'
 import debug from './__fixtures__/debug.json'
@@ -31,6 +37,33 @@ describe('response schemas accept real backend responses', () => {
     ['ask (no context)', askResponseSchema, askNoContext],
   ])('%s', (_name, schema, fixture) => {
     expect(schema.safeParse(fixture).success).toBe(true)
+  })
+})
+
+// source.json, node.json and node_module.json are written by hand to the shapes documented for H1
+// (docs/backend-improvements.md); replace them with captured responses once a repo is re-indexed with schema 3.
+describe('H1 response schemas', () => {
+  it.each([
+    ['source', sourceResponseSchema, sourceFixture],
+    ['node', nodeDetailSchema, nodeFixture],
+    ['node (module)', nodeDetailSchema, nodeModuleFixture],
+  ])('%s', (_name, schema, fixture) => {
+    expect(schema.safeParse(fixture).success).toBe(true)
+  })
+
+  it('accepts a node without metrics and one with null file and lines (external module)', () => {
+    expect(nodeDetailSchema.safeParse({ id: 'os', name: 'os', file: null, start_line: null, end_line: null, metrics: null }).success).toBe(true)
+  })
+
+  it('graph nodes parse with and without the optional H1 fields', () => {
+    const base = { id: 'a', data: { label: 'a', type: 'function_definition' }, position: { x: 0, y: 0 } }
+    expect(graphNodeSchema.safeParse(base).success).toBe(true)
+    const rich = { ...base, data: { ...base.data, file: 'a.py', end_line: 9, metrics: { complexity: 1, tokens: 3, loc: 2 } } }
+    expect(graphNodeSchema.parse(rich).data).toMatchObject({ file: 'a.py', end_line: 9, metrics: { complexity: 1 } })
+  })
+
+  it('rejects a source response without content', () => {
+    expect(sourceResponseSchema.safeParse({ path: 'a.py' }).success).toBe(false)
   })
 })
 

@@ -1,4 +1,4 @@
-Current Milestone: H1 (code exploration, backend) verified; awaiting approval for H2 (update this line when a milestone is approved or verified)
+Current Milestone: H2 (code exploration, frontend) verified; awaiting approval for H3 (update this line when a milestone is approved or verified)
 
 Global Constraints
 
@@ -1061,7 +1061,7 @@ Hackathon Roadmap (Interactive Codebase Architecture & AST Explorer)
 
 Source plan: docs/hackathon-roadmap.md (requirement audit, design principles and the full H0-H8 roadmap). Decisions (2026-10-23): keep the new /index and /graph defaults; churn history is an opt-in deepen; good-first-issue ranking is offline first; python-multipart and a frontend syntax highlighter are allowed options to confirm before install; no Louvain.
 
-Milestones: H0 Baseline repair (Verified), H1 Code exploration backend: metrics, /source, /node (Verified), H2 Code exploration frontend: Code tab, metrics, path search (Planned), H3 Zip ingestion and directory tree (Planned), H4 Atlas clusters and files view (Planned), H5 Circular import detection (Planned), H6 Churn and health scoring (Planned), H7 Blast radius and onboarding pathfinder (Planned), H8 End-to-end polish (Planned).
+Milestones: H0 Baseline repair (Verified), H1 Code exploration backend: metrics, /source, /node (Verified), H2 Code exploration frontend: Code tab, metrics, path search (Verified), H3 Zip ingestion and directory tree (Planned), H4 Atlas clusters and files view (Planned), H5 Circular import detection (Planned), H6 Churn and health scoring (Planned), H7 Blast radius and onboarding pathfinder (Planned), H8 End-to-end polish (Planned).
 
 Milestone H0 - Baseline Repair
 
@@ -1162,7 +1162,7 @@ Remaining limitations / follow-ups:
 
 Milestone H2 - Code Exploration, Frontend
 
-Status: Planned
+Status: Verified
 
 Scope: Pass tier requirements F3a (code viewer with file contents), the display half of F3b and F3c (tokens, complexity, LOC), F3d (imports with names) and F4b (find files by path) (see docs/hackathon-roadmap.md). It consumes the endpoints and fields added in H1; no backend change is planned.
 
@@ -1205,4 +1205,12 @@ Data impact
 
 None applied by the code. Capturing real fixtures and seeing metrics in the UI needs a repository indexed with GRAPH_SCHEMA_VERSION 3; the existing manifests report schema_mismatch until then. Ask for approval and explain the consequences (graph and vector rebuild; the default refresh=true also resets the checkout, ?refresh=false does not) before re-indexing any real repository.
 
-Completion evidence: to be recorded after verification.
+H2 Completion Evidence (nothing staged or committed)
+
+- Commands (from frontend/): `npm test`: 148 passed, 28 skipped (was 123 passed, 28 skipped; 25 new tests). `npm run lint`: no errors. `npm run build` (tsc then vite build): succeeded. Backend suite not rerun (no backend file changed). No live test, re-index, clone or `/ask` was run, and the real `data/` was not touched.
+- New: `components/graph/CodePanel.tsx` (Code tab: metrics, imports with names, code view), `graph/codeView.ts` (`sourceErrorMessage`, `lineWindow`), `components/graph/CodePanel.test.tsx` (14), fixtures `source.json`, `node.json`, `node_module.json`. Changed: `api/{schemas,endpoints,hooks,index}.ts` (`getSource`, `getNodeDetail`, `useSource`, `useNodeDetail`, optional `file`/`end_line`/`metrics` on graph nodes), `graph/model.ts` (`NodeAttrs.endLine` and `metrics`; `createSearch` matches module paths), `components/graph/{Inspector,SigmaGraph}.tsx` (Relationships/Code tabs; owner and repo passed down), `api/schemas.test.ts`, `graph/model.test.ts`.
+- Behaviour: the Inspector has Relationships and Code tabs. Code shows tokens, complexity and lines (a module also total and max complexity and import count), the imports with names (click to focus the node), and the `/source` text with the node's 1-based lines highlighted and scrolled into view. Files over 3000 lines render a window of 400 lines around the node with a "Show the whole file" button. Truncated files show a notice; a graph without metrics shows "Re-index the repository" instead of zeros; 415, 404 and other failures show a readable message; externals show a notice and make no request. The panel is `lg:w-136` wide on the Code tab, `sm:w-96` on sm and a bottom sheet below sm, as before. Path search: module nodes match on repo-relative path or directory, ranked after every label match; symbols do not match by their file's path.
+- Sigma: no reducers or `when:` styles were added; selection still goes through `useGraphUi.focus`.
+- Not done, needs your decision: (1) no syntax highlighter was installed (confirmation required); the code view is plain text and the roadmap's plain-`pre` fallback applies, so `optimizeDeps.include` is unchanged. (2) The three fixtures were written by hand from the documented H1 shapes, not captured from the backend, because capturing needs a repository re-indexed with schema 3 (needs your approval). `schemas.test.ts` says so; replace them after a re-index. (3) Component tests use `renderToStaticMarkup` (no testing library is installed), so scrolling and tab clicks are not exercised by tests, and nothing was checked in a browser.
+
+Status: Verified (automated checks only; manual browser check pending a re-indexed repository).

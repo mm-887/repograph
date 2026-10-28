@@ -1,0 +1,13 @@
+{
+  "id": "C:\\data\\repositories\\o\\r\\pkg\\api.py:run:4",
+  "name": "run",
+  "type": "function_definition",
+  "file": "pkg/api.py",
+  "start_line": 5,
+  "end_line": 8,
+  "metrics": { "complexity": 2, "tokens": 22, "loc": 4 },
+  "imports": [],
+  "imported_by": [],
+  "callers": [],
+  "callees": [{ "id": "C:\\data\\repositories\\o\\r\\pkg\\util.py:go:0", "name": "go" }]
+}

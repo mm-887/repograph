@@ -95,7 +95,7 @@ See docs/backend-improvements.md.
 - GRAPH_SCHEMA_VERSION becomes 3.
 - Constraint: vector_store.index_entities copies every entity key except code into Chroma metadata and Chroma accepts only scalar values, so metrics must be excluded or flattened.
 
-### H2: Code exploration, frontend (Planned)
+### H2: Code exploration, frontend (Verified)
 See docs/backend-improvements.md.
 - Inspector Code tab fetching /source, scrolling to and highlighting the node's lines, showing tokens, complexity, LOC and imports with names; side-by-side on lg, sheet on mobile.
 - Optional lazily loaded syntax highlighter (confirm package before installing; add to optimizeDeps.include). Plain pre is the fallback.

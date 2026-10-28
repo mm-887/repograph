@@ -1,0 +1,16 @@
+{
+  "id": "C:\\data\\repositories\\o\\r\\pkg\\api.py:C:\\data\\repositories\\o\\r\\pkg\\api.py:0",
+  "name": "pkg/api.py",
+  "type": "module",
+  "file": "pkg/api.py",
+  "start_line": 1,
+  "end_line": 8,
+  "metrics": { "complexity": 1, "tokens": 40, "loc": 6, "total_complexity": 3, "max_complexity": 2, "imports": 2 },
+  "imports": [
+    { "target": "C:\\data\\repositories\\o\\r\\pkg\\util.py:C:\\data\\repositories\\o\\r\\pkg\\util.py:0", "name": "pkg/util.py", "names": ["util"] },
+    { "target": "os", "name": "os", "names": [] }
+  ],
+  "imported_by": [],
+  "callers": [],
+  "callees": []
+}

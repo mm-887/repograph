@@ -1,6 +1,6 @@
 import Graph from 'graphology'
 import { nodeKind, toRepoRelativePath, type NodeKind, type SearchHit } from '../api/normalize'
-import type { GraphResponse } from '../api/schemas'
+import type { GraphResponse, NodeMetrics } from '../api/schemas'
 import { EDGE_COLOR, KIND_COLOR, type EdgeKind } from './palette'
 
 export type NodeAttrs = {
@@ -10,6 +10,10 @@ export type NodeAttrs = {
   file: string
   /** 1-based line of the definition, null for modules and externals. */
   line: number | null
+  /** 1-based inclusive last line of the definition, null when the backend did not say. */
+  endLine: number | null
+  /** Null for graphs indexed before schema version 3. */
+  metrics: NodeMetrics | null
   x: number
   y: number
   size: number
@@ -124,6 +128,8 @@ export function buildGraph(data: GraphResponse, owner: string, repo: string): Bu
       kind,
       file: kind === 'external' ? '' : toRepoRelativePath(file, owner, repo),
       line: isModule || kind === 'external' || row === null ? null : row + 1,
+      endLine: n.data.end_line ?? null,
+      metrics: n.data.metrics ?? null,
       x: Number.isFinite(n.position.x) ? n.position.x : 0,
       y: Number.isFinite(n.position.y) ? n.position.y : 0,
       size: 4,
@@ -167,11 +173,23 @@ export function buildGraph(data: GraphResponse, owner: string, repo: string): Bu
   }
 }
 
-/** Ranked label search: exact, prefix, word-start, then substring; ties go to the better-connected node. */
+const PATH_TIER = 4
+
+/**
+ * Ranked label search: exact, prefix, word-start, then substring; ties go to the better-connected node.
+ * Module nodes also match on their repo-relative path (a file or directory), after every label match.
+ */
 export function createSearch(graph: RepoGraph) {
-  const entries: { id: string; label: string; lower: string; degree: number; external: boolean }[] = []
+  const entries: { id: string; label: string; lower: string; path: string; degree: number; external: boolean }[] = []
   graph.forEachNode((id, a) =>
-    entries.push({ id, label: a.label, lower: a.label.toLowerCase(), degree: graph.degree(id), external: a.kind === 'external' }),
+    entries.push({
+      id,
+      label: a.label,
+      lower: a.label.toLowerCase(),
+      path: a.kind === 'module' ? a.file.toLowerCase() : '',
+      degree: graph.degree(id),
+      external: a.kind === 'external',
+    }),
   )
 
   return (query: string, limit = 8): string[] => {
@@ -180,7 +198,11 @@ export function createSearch(graph: RepoGraph) {
     const scored: { id: string; score: number; degree: number }[] = []
     for (const e of entries) {
       const i = e.lower.indexOf(q)
-      if (i === -1) continue
+      if (i === -1) {
+        const p = e.path.indexOf(q)
+        if (p !== -1) scored.push({ id: e.id, score: PATH_TIER + (p === 0 ? 0 : 0.5) + (e.path === q ? -0.25 : 0), degree: e.degree })
+        continue
+      }
       const tier = e.lower === q ? 0 : i === 0 ? 1 : /[._/\\-]/.test(e.lower[i - 1]) ? 2 : 3
       // Within a tier: case-exact matches first, and project symbols before external imports (an external
       // 'fastapi' with 586 importers must not outrank the 'FastAPI' class just for being well connected).
