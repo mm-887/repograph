@@ -17,6 +17,7 @@ class FakeCollection:
         self.calls = []
         self.fail_upsert_on = fail_upsert_on
         self.upserts = 0
+        self.metadatas = []
 
     def get(self, **kwargs):
         self.calls.append(("get", kwargs))
@@ -28,6 +29,7 @@ class FakeCollection:
             raise RuntimeError("chroma down")
         assert len(ids) == len(set(ids)), "duplicate ids in one batch"
         self.calls.append(("upsert", list(ids)))
+        self.metadatas.extend(metadatas)
         self.ids.update(ids)
 
     def delete(self, ids):
@@ -74,6 +76,18 @@ class VectorStoreTests(unittest.TestCase):
         self.assertEqual(col.calls[2][1], ["x.py:gone:0"])
         self.assertEqual(result, {"documents": 2, "stale_deleted": 1})
         self.assertEqual(col.ids, {"x.py:keep:0", "x.py:new:0"})
+
+    def test_metadata_is_scalar_only_and_leaves_metrics_out(self):
+        col = FakeCollection()
+        vs = load_real_vector_store(col)
+        item = entity("scored")
+        item["metrics"] = {"complexity": 3, "tokens": 12, "loc": 2}
+        vs.index_entities("o", "r", [item])
+        self.assertEqual(len(col.metadatas), 1)
+        metadata = col.metadatas[0]
+        self.assertNotIn("metrics", metadata)
+        self.assertNotIn("code", metadata)
+        self.assertTrue(all(isinstance(v, (str, int, float, bool)) for v in metadata.values()))
 
     def test_existing_ids_fetched_without_documents_or_metadata(self):
         col = FakeCollection()

@@ -1,4 +1,4 @@
-Current Milestone: H0 (hackathon baseline repair) verified; awaiting approval for H1 (update this line when a milestone is approved or verified)
+Current Milestone: H1 (code exploration, backend) verified; awaiting approval for H2 (update this line when a milestone is approved or verified)
 
 Global Constraints
 
@@ -1059,9 +1059,9 @@ No migration expected for isolated cleanup. Node classification, naming, or grap
 
 Hackathon Roadmap (Interactive Codebase Architecture & AST Explorer)
 
-Source plan: the hackathon audit plan kept in ~/.claude/plans/prepare-a-plan-for-distributed-llama.md. Decisions (2026-10-23): keep the new /index and /graph defaults; churn history is an opt-in deepen; good-first-issue ranking is offline first; python-multipart and a frontend syntax highlighter are allowed options to confirm before install; no Louvain.
+Source plan: docs/hackathon-roadmap.md (requirement audit, design principles and the full H0-H8 roadmap). Decisions (2026-10-23): keep the new /index and /graph defaults; churn history is an opt-in deepen; good-first-issue ranking is offline first; python-multipart and a frontend syntax highlighter are allowed options to confirm before install; no Louvain.
 
-Milestones: H0 Baseline repair (Verified), H1 Code exploration backend: metrics, /source, /node (Planned), H2 Code exploration frontend (Planned), H3 Zip ingestion and directory tree (Planned), H4 Atlas clusters and files view (Planned), H5 Circular import detection (Planned), H6 Churn and health scoring (Planned), H7 Blast radius and onboarding pathfinder (Planned), H8 End-to-end polish (Planned).
+Milestones: H0 Baseline repair (Verified), H1 Code exploration backend: metrics, /source, /node (Verified), H2 Code exploration frontend: Code tab, metrics, path search (Planned), H3 Zip ingestion and directory tree (Planned), H4 Atlas clusters and files view (Planned), H5 Circular import detection (Planned), H6 Churn and health scoring (Planned), H7 Blast radius and onboarding pathfinder (Planned), H8 End-to-end polish (Planned).
 
 Milestone H0 - Baseline Repair
 
@@ -1093,3 +1093,116 @@ Remaining limitations / follow-ups:
 
 - The frontend Re-index button shows a 409 from a refused refresh as a generic client error; it has no refresh toggle.
 - Clones are still shallow, so a refresh keeps them shallow and no history is available until H6.
+
+Milestone H1 - Code Exploration, Backend
+
+Status: Verified (see H1 Completion Evidence at the end of this milestone)
+
+Scope: Pass tier requirements F3a, F3b, F3c and the backend half of F3d (see docs/hackathon-roadmap.md).
+
+Problem
+
+The backend can neither serve a file's source nor report token counts or cyclomatic complexity, so no code exploration panel is possible. /graph carries no repo-relative file, end line or metrics, and /graph has no node-detail endpoint for imports with their imported names.
+
+Implementation
+
+- New app/parser/metrics.py: cyclomatic complexity (1 plus if/elif, for, while, except, boolean operators, conditional expressions, comprehension filters and match cases; nested definitions are excluded from their parent), tree-sitter leaf token count excluding comments, and non-blank LOC.
+- app/parser/extractor.py attaches a metrics dict to every entity; the module entity also carries file totals, maximum complexity and import count.
+- GET /repos/{owner}/{repo}/source?path=<repo-relative> returns {path, language, content, lines, truncated}. It reads from the checkout through checkout_path with the realpath containment check from pipeline._inside and a size cap; invalid input is 400 and a missing file is 404, both with string details.
+- GET /repos/{owner}/{repo}/node?id=<node id> returns {id, name, type, file, start_line, end_line, metrics, imports: [{target, names}], imported_by, callers, callees}, reusing display_path, get_callers and get_callees. Lines are 1-based.
+- /graph nodes gain optional data.file, data.end_line and data.metrics.
+- GRAPH_SCHEMA_VERSION becomes 3.
+- app/graph/vector_store.py must keep the metrics dict out of Chroma metadata (Chroma accepts only scalar values), either by excluding it or by flattening it.
+
+Affected files (to verify before implementation): app/parser/extractor.py, app/parser/metrics.py (new), app/graph/store.py, app/graph/vector_store.py, app/main.py, app/config.py (source size cap), tests/harness.py, plus new tests/test_metrics.py and tests/test_source_api.py.
+
+Acceptance criteria
+
+- Complexity, token and LOC values match hand-computed expectations for a table of Python snippets, including nested functions, comprehensions, boolean chains and match statements.
+- /source returns the exact file content for a valid path and refuses absolute paths, .., encoded separators, files outside the checkout, symlink escapes and oversized files without reading outside the checkout.
+- /node answers 404 for an unknown id and returns callers, callees and imports with names for a known one.
+- /graph keeps its existing fields; the new fields are optional and the frontend schema tests still pass.
+- Indexing still succeeds with metrics present (the vector upsert is not rejected).
+
+Tests
+
+- tests/test_metrics.py: table-driven snippets for complexity, tokens and LOC.
+- tests/test_source_api.py: valid read, traversal and containment cases, size cap, missing file, invalid repo ids.
+- /node payload, ambiguity and unknown id; /graph additive fields; the vector store receives scalar-only metadata.
+- Full backend suite and frontend suite (an API response shape changes).
+
+API contract impact
+
+Two new GET endpoints and three optional /graph node fields. No status codes of existing endpoints change.
+
+Data impact
+
+GRAPH_SCHEMA_VERSION 3 makes existing manifests report schema_mismatch and existing pickles carry no metrics until each repository is re-indexed. Re-indexing also rewrites the Chroma ids for changed entities. Ask for approval and explain the consequences before re-indexing any real repository; measure the indexing time added on a large repository such as django.
+
+H1 Completion Evidence (nothing staged or committed)
+
+- Commands: `venv/Scripts/python -m unittest discover -s tests` ran 323 tests: OK, 5 skipped (the two earlier symlink-escape tests and three new symlink tests; symlinks are unavailable for this Windows user). `venv/Scripts/python -m compileall -q app` succeeded. `cd frontend && npm test`: 123 passed, 28 skipped (unchanged). Lint and build were not rerun because no frontend file changed. No live clone, `/ask`, re-index or live frontend test was run. The real `data/` was not written by me (the 13 pickles/manifests and the empty `data/tmp` predate this work; the newest is from 02:27).
+- New: app/parser/metrics.py, app/github/source_files.py, tests/test_metrics.py (17), tests/test_source_api.py (18), tests/test_node_api.py (17). Changed: app/parser/extractor.py, app/graph/store.py (`GRAPH_SCHEMA_VERSION = 3`, `node_detail`), app/graph/vector_store.py, app/main.py, app/config.py (`SOURCE_MAX_BYTES`), tests/test_api.py, test_graph_store.py, test_vector_store.py (updated deliberately: `/graph` node data keys, schema value, scalar-metadata test).
+- Metrics: computed inside the extractor's existing single traversal (`MetricsTracker`), stored on every entity as `metrics`. `complexity` is 1 plus `if`, `elif`, `for` (incl. `async for`), `while`, `except`/`except*`, each `and`/`or`, conditional expressions, comprehension `if` filters (so a `case ... if guard` counts twice) and `case` clauses; nested functions and classes are excluded from their parent, lambdas are not. `tokens` is the count of non-zero-width tree-sitter leaf nodes without comments (a string is its start, content and end leaves, so `''` is 2 tokens); nested definitions count towards the parent's tokens and LOC. `loc` is the number of non-blank lines (comment lines count). A module also carries `total_complexity` (sum over all entities of the file), `max_complexity` and `imports` (number of imported names). Metrics are scalar ints.
+- Accuracy and cost, measured read-only (nothing stored): the first design (a separate walk per entity) took 28.6 s on django against 12.0 s without metrics, so it was replaced by the single-pass tracker. The final version was checked against that per-entity reference on every entity of the real fastapi and django checkouts: 53,703 entities, 0 mismatches. `build_graph` on django (47,122 nodes, 2,933 files) now takes 13.1 s, about 1 s more than without metrics. Metrics add about 0.8 MB to a django pickle (46,906 entities). Vector embedding time is unchanged (metrics are kept out of Chroma).
+- `GET /repos/{owner}/{repo}/source?path=`: returns `{path, language, content, lines, truncated}` read from the checkout. A path must be non-empty, repo-relative, `/`-separated, without `\`, `:`, NUL, a leading `/`, or empty, `.` or `..` components; any component equal to `.git` (also `.GIT`, `.git.`) is refused. Percent-encoded forms are decoded first and then fail the same rules. The real path must stay inside the checkout (symlink escapes, including links into `.git`, are refused, checked again on the resolved path). Errors are string details: 400 unsafe path, invalid repo or text over `MAX_QUESTION_CHARS`; 404 missing repo, file or a directory; 415 binary file (NUL in the first 8 KiB). Files over `SOURCE_MAX_BYTES` (1 MiB, env-overridable) are returned cut at the last line break within the cap with `truncated: true` (this reads "refuses oversized files" as "never reads past the cap"). Invalid UTF-8 is replaced, not fatal. `language` comes from a small extension table (otherwise `text`).
+- `GET /repos/{owner}/{repo}/node?id=`: resolves with `find_symbols` (an exact node id wins; a name works too; 404 `Node not found` for none, 409 with the usual candidate list for several; 404 for an unindexed repo; 400 for empty or over-long input). It returns `{id, name, type, file, start_line, end_line, metrics, imports, imported_by, callers, callees}` with 1-based lines and repo-relative `file` (and module `name`). `imports` is `[{target, name, names}]` (`target` is the node id, `names` the imported names), `imported_by` is `[{source, name, names}]`, `callers`/`callees` are `[{id, name}]` (calls edges only, as in `/query`), each sorted by name. External modules have `file`, lines and `metrics` as null. Graphs indexed before this milestone return `metrics: null`.
+- `/graph` node `data` gains `file` (repo-relative), `end_line` (1-based, inclusive) and `metrics`; each is omitted when unknown (external modules keep `{label, type}`; a pickle without metrics has no `metrics`). The frontend zod schema strips unknown keys, so no frontend change was needed.
+- API contract: two new GET endpoints, one new status (415 on `/source`) and the three optional `/graph` fields. No existing status code or field changed. The shapes `[{id, name}]` and the extra `name` on imports go slightly beyond the roadmap sketch (`[{target, names}]`) so a client can render and navigate without extra lookups.
+- Data impact: none applied. `GRAPH_SCHEMA_VERSION` is 3, so every existing manifest (django, flask, `mm-887/repo`, `mm-887/repograph`) will report `schema_mismatch` in `/debug` and every pickle lacks metrics until that repository is re-indexed. A re-index rebuilds the graph, rewrites vectors for changed ids and, with the default `refresh=true`, also fetches and resets the checkout; use `?refresh=false` to reprocess the local checkout only. I did not re-index anything; re-indexing needs your approval.
+
+Remaining limitations / follow-ups:
+
+- Node ids and the existing `/graph` node `label` for modules are still absolute server paths; the new `file`, `name` and `/node` fields are repo-relative. Ids cannot be made relative without a re-id of the graph.
+- Complexity ignores `try`/`with`/`assert`/`finally` (not decision points under the stated rule), counts a lambda's branches in its enclosing function, and counts a class body separately from its methods, so a class's `complexity` is usually 1.
+- Tokens are tree-sitter leaves, not an LLM tokenizer count, and a decorated function's decorator tokens belong to the enclosing scope (the decorator sits outside the `function_definition` node).
+- A `nameless` ERROR-recovered definition is not an entity, so its branches count towards the enclosing entity.
+- `/source` serves any non-binary file in the checkout (except `.git`), not only indexed Python files; there is no per-extension allow-list.
+- The pickle grows by about 17 bytes per entity on average (0.8 MB on django); `/graph` payloads grow by the `metrics` objects.
+
+Milestone H2 - Code Exploration, Frontend
+
+Status: Planned
+
+Scope: Pass tier requirements F3a (code viewer with file contents), the display half of F3b and F3c (tokens, complexity, LOC), F3d (imports with names) and F4b (find files by path) (see docs/hackathon-roadmap.md). It consumes the endpoints and fields added in H1; no backend change is planned.
+
+Problem
+
+The frontend cannot show code. The Inspector lists label, kind, file:line, degrees and neighbours only. The H1 data (GET /source, GET /node, and the optional file, end_line and metrics fields on /graph nodes) is stripped by the zod schemas or never requested, so tokens, complexity, LOC and imported names never reach the UI. Module nodes are searchable by basename but not by path or directory.
+
+Implementation
+
+- frontend/src/api/schemas.ts: zod schemas for /source (path, language, content, lines, truncated) and /node (id, name, type, file, start_line, end_line, metrics, imports, imported_by, callers, callees); optional data.file, data.end_line and data.metrics on graph nodes. Every new field is optional so old backends and fixtures still parse.
+- frontend/src/api/endpoints.ts and hooks.ts: getSource and getNode with TanStack Query hooks. 400, 404, 409 and 415 arrive as client or not_found ApiErrors with the backend's string detail; the UI shows that string.
+- Inspector Code tab (new component under components/graph/): fetches /source for the selected node's file, scrolls to and highlights the node's start-end lines (1-based, inclusive), shows tokens, complexity, LOC and imports with their names from /node, and a notice when truncated is true. Side-by-side with the graph on lg, bottom sheet below sm, as the Inspector already is. A graph indexed before schema 3 has no metrics: the tab shows the code and an explicit "re-index to see metrics" state instead of zeros.
+- Optional lazily loaded syntax highlighter. The package is confirmed with the user before anything is installed, and it is added to optimizeDeps.include in vite.config.ts (otherwise the dev server re-optimizes and force-reloads, wiping the conversation). A plain pre element is the fallback.
+- Search by file path: extend createSearch in frontend/src/graph/model.ts and the results in GraphOverlays.tsx so module nodes match on repo-relative path and directory, not only basename. Keep the sigma rules: no nodeReducer, edgeReducer or when:/value functions; selection and highlight go through setNodesState/setEdgesState and useGraphUi.
+- New fixtures for /source and /node captured from the real backend, which needs a repository re-indexed with schema 3 (see Data impact).
+
+Affected files (to verify before implementation): frontend/src/api/{schemas,endpoints,hooks,normalize}.ts and src/api/__fixtures__, frontend/src/graph/model.ts, frontend/src/store/useGraphUi.ts, frontend/src/components/graph/{Inspector,GraphOverlays}.tsx, frontend/vite.config.ts, a new code-panel component, and tests next to each (schemas.test.ts, model.test.ts, new component tests).
+
+Acceptance criteria
+
+- Selecting a node opens its file with the node's lines highlighted and scrolled into view; the content equals the /source response.
+- Tokens, complexity and LOC render for a node, and a module also shows its file totals and import count; imports show the imported names.
+- A graph without metrics, a truncated file, a binary file (415), a missing file (404) and a failed request each show a readable state and never break the Inspector.
+- Searching a path or directory finds module nodes and centers the graph on the one chosen; basename and symbol search behave as before.
+- All new zod fields are optional, existing fixtures still parse, and the existing 123 passing frontend tests still pass.
+- The graph keeps declarative sigma styles; the layouts work on desktop and below lg and sm.
+
+Tests
+
+- Schema tests for /source and /node against fixtures captured from the real backend, and for graph nodes with and without the new fields.
+- model.test.ts cases for file-path and directory search (module nodes, ranking, no match).
+- Component tests for the Code tab states: loading, success with highlighted lines, truncated, error, no metrics.
+- cd frontend && npm test && npm run lint && npm run build. Live tests (RG_LIVE=1) only when requested and when the servers are running.
+
+API contract impact
+
+None on the backend. The frontend starts calling two existing GET endpoints and reads three optional /graph node fields.
+
+Data impact
+
+None applied by the code. Capturing real fixtures and seeing metrics in the UI needs a repository indexed with GRAPH_SCHEMA_VERSION 3; the existing manifests report schema_mismatch until then. Ask for approval and explain the consequences (graph and vector rebuild; the default refresh=true also resets the checkout, ?refresh=false does not) before re-indexing any real repository.
+
+Completion evidence: to be recorded after verification.

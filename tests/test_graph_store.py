@@ -42,9 +42,9 @@ class RepoGraphTests(unittest.TestCase):
         self.assertEqual(g.get_callees(b["id"]), [])
         self.assertEqual(g.get_callers(d["id"]), [])
 
-    def test_graph_schema_version_marks_the_resolver_rewrite(self):
+    def test_graph_schema_version_marks_the_metrics_addition(self):
         from app.graph.store import GRAPH_SCHEMA_VERSION
-        self.assertEqual(GRAPH_SCHEMA_VERSION, 2)
+        self.assertEqual(GRAPH_SCHEMA_VERSION, 3)
 
     def test_bfs_out_follows_calls_inherits_defines_only(self):
         g, a, b, c, d = self._chain()

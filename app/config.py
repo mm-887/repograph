@@ -16,6 +16,8 @@ TMP_DIR = os.path.join(PROJECT_ROOT, "data", "tmp")
 # Indexing skips any single .py file larger than this many bytes (recorded in the index manifest).
 INDEX_MAX_FILE_BYTES = int(os.getenv("INDEX_MAX_FILE_BYTES", "1048576"))
 
+SOURCE_MAX_BYTES = int(os.getenv("SOURCE_MAX_BYTES", "1048576"))
+
 # /ask context limits, in characters (not tokens). The budget covers the relationship, code and related-hit sections of the prompt.
 RAG_CONTEXT_CHAR_BUDGET = int(os.getenv("RAG_CONTEXT_CHAR_BUDGET", "24000"))
 RAG_SNIPPET_CHAR_LIMIT = int(os.getenv("RAG_SNIPPET_CHAR_LIMIT", "8000"))

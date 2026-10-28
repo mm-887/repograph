@@ -45,7 +45,7 @@ class ApiTests(harness.IsolatedTestCase):
         self.assertTrue(body["nodes"] and body["edges"])
         node = body["nodes"][0]
         self.assertEqual(set(node), {"id", "data", "position"})
-        self.assertEqual(set(node["data"]), {"label", "type"})
+        self.assertEqual(set(node["data"]), {"label", "type", "file", "end_line", "metrics"})
         self.assertEqual(set(node["position"]), {"x", "y"})
         self.assertEqual(set(body["edges"][0]), {"id", "source", "target", "type", "animated", "style"})
 

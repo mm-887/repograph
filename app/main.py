@@ -3,7 +3,7 @@ import math
 from app import config
 from fastapi import HTTPException
 from app.graph.registry import get_graph
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query as QueryParam, Request
 from fastapi.responses import JSONResponse
 from app.github.repo_ref import InvalidRepoError, checkout_path, parse_repo_url, validate_repo_id
 from app.github.repo_lock import RepoBusy, repo_operation
@@ -15,7 +15,8 @@ from pydantic import BaseModel
 from app.parser.pipeline import IndexLimitExceeded, index_repo
 from app.graph import manifest
 from app.graph.vector_store import search
-from app.graph.store import ambiguity_detail
+from app.graph.store import ambiguity_detail, display_path, node_detail
+from app.github.source_files import SourceNotFound, SourceNotText, SourcePathError, read_source
 from app.llm.interface import LLMError, LLMQuotaExceeded
 from app.rag.engine import answer_question
 import networkx as nx
@@ -145,6 +146,35 @@ async def query_endpoint(owner: str, repo_name: str, function_name: str):
             "node_id": node_id,
         }
     
+@app.get("/repos/{owner}/{repo_name}/source")
+def source_endpoint(owner: str, repo_name: str, path: str):
+    ref = validate_repo_id(owner, repo_name)
+    _check_text(path, config.MAX_QUESTION_CHARS, "path")
+    try:
+        return read_source(ref, path)
+    except SourcePathError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except SourceNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except SourceNotText as e:
+        raise HTTPException(status_code=415, detail=str(e))
+
+
+@app.get("/repos/{owner}/{repo_name}/node")
+def node_endpoint(owner: str, repo_name: str, node_id: str = QueryParam(alias="id")):
+    validate_repo_id(owner, repo_name)
+    _check_text(node_id, config.MAX_QUESTION_CHARS, "id")
+    graph = get_graph(owner, repo_name)
+    if not graph:
+        raise HTTPException(status_code=404, detail="Repo not found")
+    matches = graph.find_symbols(node_id)
+    if not matches:
+        raise HTTPException(status_code=404, detail="Node not found")
+    if len(matches) > 1:
+        raise HTTPException(status_code=409, detail=ambiguity_detail(graph, node_id, matches, owner, repo_name))
+    return node_detail(graph, matches[0], owner, repo_name)
+
+
 @app.post("/repos/{owner}/{repo_name}/index")
 def index_repo_endpoint(owner: str, repo_name: str, refresh: bool = True):
     ref = validate_repo_id(owner, repo_name)
@@ -266,12 +296,19 @@ def get_graph_visual(owner: str, repo_name: str, layout: bool = False):
 
     nodes = []
     for node_id, attrs in graph.G.nodes(data=True):
+        data = {
+            "label": attrs.get('name', str(node_id)),
+            "type": attrs.get('type', 'module')
+        }
+        if attrs.get('file'):
+            data["file"] = display_path(attrs['file'], owner, repo_name)
+        if isinstance(attrs.get('end_line'), int):
+            data["end_line"] = attrs['end_line'] + 1
+        if attrs.get('metrics'):
+            data["metrics"] = attrs['metrics']
         nodes.append({
             "id": str(node_id),
-            "data": {
-                "label": attrs.get('name', str(node_id)),
-                "type": attrs.get('type', 'module')
-            },
+            "data": data,
             "position": { "x": pos[node_id][0] * 1000, "y": pos[node_id][1] * 1000 }
         })
     edges = []
